@@ -51,8 +51,8 @@ writing done there; the landed markdown, for a source with no live upstream —
 and what sits in T1 is a rebuilt index of it, never a second original
 (ADR-0029). Writes happen in the original, never through Exo.
 
-Two shapes of authorship live here and they are not interchangeable. The vault is
-**draft** — private, unfinished, where a position is still being worked out. The
+Two shapes of authorship live here and they are not interchangeable. Your notes
+are **draft** — private, unfinished, where a position is still being worked out. The
 blog (`t1_post`) is **published** — the same thinking after it was argued into
 shape and put on the public internet under your name. A reader that treats them
 as one pile will quote a half-formed note when a finished essay exists, or
@@ -123,8 +123,9 @@ decision on its first run. A landing nothing prefixes fails the build instead,
 which is the right answer to a question nobody was asked.
 
 ### the mirror
-The copy of the record in object storage. One-directional, always: disk is the
-record, the bucket receives it, and nothing reads a note back out of a bucket
+The copy of the record in object storage. One-directional, always: disk (or, for
+writing whose original is upstream, that upstream) is the record, the bucket
+receives it, and nothing reads a note back out of a bucket
 (ADR-0018). "Keep it in sync" is one phrase doing two jobs — mirroring out is a
 backup, mirroring back is a new and unauthenticated author of the authored tier.
 Versioning on the bucket is a safety net for the case where the machine is gone;
@@ -196,8 +197,8 @@ what it cannot ask, it cannot reach.
 
 ### the brief
 The standing context a reader is handed before it asks anything — who you are,
-what you are currently circling, how current each source is, and what can be
-asked for. Pushed rather than pulled, because a pull-only surface cannot fix
+your confirmed standing memories, what you are currently circling, how current
+each source is, and what can be asked for. Pushed rather than pulled, because a pull-only surface cannot fix
 forgetting that something exists: asking for a thing requires already knowing it
 is there.
 
@@ -224,6 +225,13 @@ target carrying a placeholder nothing declared fails the build, because that is
 the shape where a string injected into a save chooses where an act lands. The
 surface stays read-only either way (ADR-0006) — a procedure names the sink, the
 agent performs the act.
+
+### the agent
+Whatever assistant is reading the surface — today Claude, in chat, in a coding
+agent and as a proactive day-planning agent (ADR-0031). The surface owes it an
+honest account of the record and leaves how to convey an answer to it; nothing in
+the engine names a vendor, so a change of agent is a change of client, never of
+record (ADR-0013).
 
 ### staleness
 How old the served copy is, stated rather than implied. A reader that cannot see

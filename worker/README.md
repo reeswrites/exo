@@ -10,7 +10,7 @@ and it can answer from your own notes, ratings, saves and repos without that
 assistant's vendor ever holding them.
 
 - `src/index.js` — JSON-RPC, auth, the brief and procedure resources, the audit and caller logs
-- `src/tools.js` — the 31 tools, and the caps
+- `src/tools.js` — the 37 tools, and the caps
 - `src/search.js` — vector search over `vectors.f32` from R2
 - `src/exposure.js` — how public each zone is (ADR-0019), and what that makes a tool
 - `src/surface.js` — which tools this instance offers (ADR-0020)
@@ -27,7 +27,8 @@ for a Raindrop collection, from the same tool. That narrowing is the only
 direction available — a test asserts the per-call set is always a subset of the
 declared one, so it can never grade a call more public than the tool says.
 
-The row cap follows that grade — 20 private, 100 profile, 200 published — and the
+The row cap follows that grade — 50 private, 1,000 profile, 1,000 published
+(ADR-0019, raised by ADR-0028) — and the
 byte cap does not, because 16KB protects the caller's context window rather than
 the corpus. Every tool takes an optional `limit`, which only ever narrows.
 `tools/list` is built per request so the ceiling a model is told about is the
@@ -170,11 +171,13 @@ matter: the offset is systematic, so ordering survives (the source atom still
 ranked #1 of 8,446, at 0.9031 vs 0.6464 for second). Which is why the verifier
 tests rank, and why its absolute threshold sits at 0.75.
 
-## Connect it to Poke
+## Connect a client
 
-[Poke](https://poke.com) is an assistant you talk to over iMessage, and it is
-the reason this surface exists: it puts your own record behind a text message,
-without the assistant's vendor holding any of it.
+Any MCP client that can send a header connects to the root URL with the token —
+Claude Code, [Poke](https://poke.com), curl. Hosted assistants whose connector
+dialogs offer only OAuth (claude.ai, ChatGPT) use the second door below. Which
+assistant is in front of the record is the client's business, not the
+surface's (ADR-0013, ADR-0031); the steps here use the header door.
 
 1. Deploy the Worker and load a bundle, as above. Check it is alive:
 
@@ -188,8 +191,15 @@ without the assistant's vendor holding any of it.
    A 401 there is the good answer. A 200 means `AUTH_TOKEN` is unset and the
    surface is open.
 
-2. Go to [poke.com/integrations/new](https://poke.com/integrations/new) (also
-   reachable from *Settings → Connections*) and fill in three fields:
+2. Add it to your client. For Claude Code:
+
+   ```sh
+   claude mcp add --transport http exo https://<your-worker>.workers.dev \
+     --header "Authorization: Bearer <AUTH_TOKEN>"
+   ```
+
+   For Poke, go to [poke.com/integrations/new](https://poke.com/integrations/new)
+   (also reachable from *Settings → Connections*) and fill in three fields:
 
    | field | value |
    |---|---|
@@ -200,7 +210,7 @@ without the assistant's vendor holding any of it.
    No `/sse` path and no trailing segment: this server speaks JSON-RPC over
    POST at the root, and it answers on any path.
 
-3. Poke connects and discovers the tools. It sends the key as
+3. The client connects and discovers the tools. Send the key as
    `Authorization: Bearer <key>`, which is the header this server prefers —
    though it also accepts `x-api-key`, `api-key` and `x-auth-token`, because
    clients disagree about where an "API key" belongs and an opaque 401 cannot
@@ -219,9 +229,9 @@ without the assistant's vendor holding any of it.
 ### If it does not work
 
 - **Every call 401s.** The key is wrong, or `AUTH_TOKEN` was never set. Set it
-  with `npx wrangler secret put AUTH_TOKEN` and re-enter it in Poke — a secret
+  with `npx wrangler secret put AUTH_TOKEN` and re-enter it in your client — a secret
   changed in Cloudflare does not propagate to a client that stored the old one.
-- **Poke connects but finds no tools.** It reached the Worker but got no
+- **The client connects but finds no tools.** It reached the Worker but got no
   `tools/list` result — usually the URL points at a path that returns the GET
   banner rather than accepting POST. Use the root URL.
 - **Tools exist but every answer is empty.** The Worker is up and D1 is not
@@ -229,8 +239,9 @@ without the assistant's vendor holding any of it.
   `every table matches the bundle`.
 - **Answers are stale.** The surface serves the last bundle you loaded, and
   says so: the brief carries its own age. Re-run the publish steps.
-- **You changed the tool descriptions and Poke still uses the old ones.**
-  Re-sync the tool list from Poke's integrations page; discovery is cached.
+- **You changed the tool descriptions and the client still uses the old ones.**
+  Discovery is cached: reconnect the server (in Poke, re-sync it from the
+  integrations page).
 
 ## The second door (OAuth)
 
@@ -315,13 +326,13 @@ anything on `/mcp` by logging in again.
   `denied:authorize`, which is the one outcome there that means guessing rather
   than misconfiguration.
 
-### What Poke can and cannot do with it
+### What a client can and cannot do with it
 
 Everything here is read-only, permanently, and not by permission: there is no
 write path in the surface to revoke (ADR-0006). A prompt injected into something
 you saved cannot make it write, and cannot widen what it can see — the bundle
-physically lacks the held material (ADR-0007). Every call is capped at 20 rows
-and 16KB and lands in an audit table.
+physically lacks the held material (ADR-0007). Every call is capped — rows by
+how public the answer is, 16KB flat — and lands in an audit table.
 
 Poke also sends an `X-Poke-User-Id` header. This surface ignores it: one bundle,
 one owner, one token. If you share the token, you have shared the record.
@@ -331,8 +342,9 @@ one owner, one token. If you share the token, you have shared the record.
 ### Resources
 
 **`exo://brief`** — the standing context, generated by `exo/scripts_impl/brief.py`
-and served from R2. Who the owner is, what they are currently circling, how fresh
-each source is, and what can be asked for. Pushed, not pulled: a pull-only
+and served from R2. Who the owner is, their Confirmed standing memories (ADR-0030),
+what they are currently circling, how fresh each source is, and what can be asked
+for. Pushed, not pulled: a pull-only
 surface cannot fix "I forget things exist", because it requires already knowing
 what to ask. (`warehouse://brief` still resolves — renaming a published address
 is a migration, not an edit.)
@@ -459,8 +471,8 @@ around_the_time  "2026-03-01 → 2026-03-31 held 12 notes · 61 artists over 704
 Two more rules fall out of the same failure. A tool is graded on the record it
 is *about*, so an optional column drawn from a more private zone is opt-in and
 costs its grade only on the call that asks for it — `taste(with_mentions:true)`
-reads the notes and answers twenty; `taste` alone reads the scrobbles and
-answers a hundred. And a field whose values are a closed hand-kept vocabulary
+reads the notes and answers on the private ceiling; `taste` alone reads the
+scrobbles and answers on the profile one. And a field whose values are a closed hand-kept vocabulary
 returns that vocabulary, because a search that misses one of its buckets is a
 gap in the vocabulary and not in the shelf — `collection` carries `genres` on
 every answer for exactly that reason.
@@ -469,7 +481,8 @@ The four project tools carry prose and metadata only. No source code is captured
 at any layer (ADR-0011), so a reader offering to review that code from here is
 offering something the store does not hold.
 
-Every call is capped at **20 rows / 16KB**, whichever binds first, and logged to
+Every call is capped — **50 rows private, 1,000 profile, 1,000 published**
+(ADR-0019, ADR-0028), and **16KB** flat — whichever binds first, and logged to
 `wh_audit`. The caps do not make exfiltration impossible — an authenticated
 caller is indistinguishable from an injected one. They convert "one quiet call
 takes everything" into "hundreds of calls, visibly", which is worth something
