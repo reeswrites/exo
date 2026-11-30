@@ -11,6 +11,9 @@ A filtered copy of that record is published to a **read-only MCP server**, so
 whatever assistant is in front of you can use it as context — without that
 assistant's vendor coming to own the record.
 
+(In its author's own setup the whole personal system is called *Otto*, and Exo is
+its engine. Nothing in the code uses that name.)
+
 ```
 loaders ─────────▶   the record   ─────────▶   the surface
 what reaches it    what it holds          what it exposes
@@ -29,7 +32,9 @@ thing that makes fine-grained privacy possible at all.
   is admirable and not pain-free; sometimes someone else's infrastructure is the
   right answer. What should not move is the record.
 - **No platform lock-in, no model lock-in.** The record is parquet and markdown
-  on your disk. The surface is MCP, which every assistant speaks.
+  on your disk — or, where you write somewhere with a live API such as Notion,
+  a rebuildable index of it (ADR-0029). The surface is MCP, which every
+  assistant speaks.
 - **Meet you where you work.** A centralised store reachable over MCP means the
   same context reaches your terminal agent, your editor and your phone.
 
@@ -63,13 +68,37 @@ everything downstream — atoms, vectors, both publication axes, the read surfac
 never learns which one it was. [docs/notes-sources.md](docs/notes-sources.md) is
 the how-to.
 
+**Or the original stays upstream.** Where you write in Notion and the API can
+re-read it, Notion can be declared the original (ADR-0029): `exo
+fetch-notion-writing` reads every page the integration sees into a cache, nothing
+is landed as a file, and T1 is an index of the pages that a rebuild throws away
+and remakes. Writes happen in Notion, never through Exo. A source with no live
+upstream — an Apple Notes archive, a folder of markdown — keeps its landed tree
+as the original.
+
+**Standing memories are a zone of their own** (ADR-0030). One fact, preference
+or decision about you per row of a Notion database, with a Status you set:
+**Pending** rows are proposals (an assistant's memory import, a chat digest, an
+in-chat "remember this"), held and never grounds; **Confirmed** rows are yours —
+confirming is authorship — and are the only ones that can be served;
+**Superseded** rows are history. `exo fetch-memories` reads it into `t1_memory`;
+the brief carries a *Standing memories* section and the `memories` tool searches
+them.
+
+**Links come in two tiers that never blur** (ADR-0032). `t1_link` holds the
+links you made — Notion relations, `[[wiki]]` and pasted page links,
+Supersedes, suggestions you accepted — and grounds. `t2_link` holds similarity
+edges a machine suggests, never grounds and rebuilt on every derive. The
+`neighbors` tool walks both and lets a path cross at most one suggested edge;
+an edge is published only if both its ends are.
+
 **The record** keeps them separated by *who may write*, not by what the data is:
 
 | tier | what it is | written by |
 |---|---|---|
 | **T0** consumption | what the world recorded about you — scrobbles, ratings, saves | loaders only |
-| **T1** authored | your words: notes, posts, verdicts, recipes, tasks | you, by hand |
-| **T2** derived | what a machine concluded: atoms, vectors, affinities | derivation only |
+| **T1** authored | your words: notes, posts, verdicts, recipes, tasks, confirmed memories, links you made | you, by hand |
+| **T2** derived | what a machine concluded: atoms, vectors, affinities, suggested links | derivation only |
 
 Derivation reads T0 and T1 and **physically cannot see T2** — the profile it
 reads through has no T2 views at all. So T2 always regenerates from ground
@@ -158,6 +187,8 @@ uv run exo fetch-raindrop       # every bookmark, with notes and excerpts (RAIND
 uv run exo fetch-attention-threads  # threads of thinking, from a Notion database
                                 #   (NOTION_TOKEN, READING_LOG_DATABASE_ID);
                                 #   Goodreads-seeded rows keep their ids
+uv run exo fetch-notion-writing # every Notion page the integration sees, as an
+                                #   index of the original (ADR-0029; NOTION_TOKEN)
 uv run exo fetch-memories       # standing memories, one confirmed line per row,
                                 #   from a Notion database (ADR-0030;
                                 #   EXO_MEMORIES_DATABASE or [memories] database)
@@ -176,7 +207,8 @@ The point of the read surface is that the record answers when you are nowhere
 near the machine holding it. [worker/](worker/) is a Cloudflare Worker speaking
 MCP over HTTP — read-only permanently, serving only the publication bundle — and
 [worker/README.md](worker/README.md) walks through standing it up and connecting
-it to [Poke](https://poke.com), the iMessage assistant:
+an assistant to it — Claude Code or any client that sends a header, and
+claude.ai or ChatGPT through the OAuth door (ADR-0021):
 
 ```sh
 cd worker
@@ -186,10 +218,10 @@ npx wrangler deploy
 npx wrangler secret put AUTH_TOKEN           # openssl rand -hex 32
 ```
 
-then publish a bundle into it (`exo publish --cf`, then `import.sh`), and add
-the Worker's URL and that token at
-[poke.com/integrations/new](https://poke.com/integrations/new). Any MCP client
-works the same way — Poke is just the one that reaches you by text message.
+then publish a bundle into it (`exo publish --cf`, then `import.sh`), and give
+your client the Worker's URL and that token. Any MCP client works the same way;
+which one is in front of you is the client's business, not the record's
+(ADR-0013, ADR-0031).
 
 Then read [CONTEXT.md](CONTEXT.md) — it is the vocabulary, and the rest of the
 repo assumes it.
@@ -239,12 +271,16 @@ ones:
 | [0014](docs/adr/0014-the-code-is-public-the-instance-is-private.md) | the code is public, the instance is private |
 | [0016](docs/adr/0016-procedures-are-resources-not-tools.md) | a procedure is a resource, not a tool |
 | [0017](docs/adr/0017-a-note-source-is-an-adapter.md) | a note source is an adapter, and the note file is the contract |
-| [0018](docs/adr/0018-the-notes-tree-is-the-original-and-the-bucket-is-a-mirror.md) | the notes tree is the original; the bucket is a mirror |
+| [0018](docs/adr/0018-the-notes-tree-is-the-original-and-the-bucket-is-a-mirror.md) | the notes tree is the original; the bucket is a mirror — partly superseded by 0029 |
 | [0019](docs/adr/0019-publicity-is-an-axis-not-an-adjective.md) | publicity is an axis, not an adjective |
 | [0020](docs/adr/0020-the-surface-is-modular-and-a-peer-is-not-a-competitor.md) | the surface is modular, and a peer is not a competitor |
 | [0024](docs/adr/0024-a-denominator-is-a-source.md) | a denominator is a source, not a calculation |
 | [0027](docs/adr/0027-a-skill-ships-with-the-engine-a-procedure-belongs-to-the-owner.md) | a skill ships with the engine; a procedure belongs to the owner |
 | [0028](docs/adr/0028-the-caller-changed-so-the-caps-move.md) | the caller changed, so the caps move |
+| [0029](docs/adr/0029-the-original-can-live-upstream-and-the-record-is-an-index-of-it.md) | the original can live upstream, and the record is an index of it |
+| [0030](docs/adr/0030-a-memory-is-a-row-and-confirming-it-is-authorship.md) | a memory is a row, and confirming it is authorship |
+| [0031](docs/adr/0031-the-agent-changed-the-data-layer-did-not.md) | the agent changed; the data layer did not |
+| [0032](docs/adr/0032-a-link-the-owner-made-is-not-a-link-a-machine-suggests.md) | a link the owner made is not a link a machine suggests |
 
 ## Contributing
 

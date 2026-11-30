@@ -84,6 +84,17 @@ backwards from what the serve projection is. For a source with a live upstream
 that is merely wasteful (the next run re-fetches, because `seen` never advanced).
 For one without, it is a loss.
 
+**Or land nothing at all.** Where the upstream is declared the original —
+Notion, read through the API — `exo fetch-notion-writing` reads every page the
+integration sees into a cache under `raw/`, and `t1_notes` overlays it: no note
+file is written, the restore path is Notion, and the record is an index of the
+pages ([ADR-0029](adr/0029-the-original-can-live-upstream-and-the-record-is-an-index-of-it.md)).
+That is the road to prefer when you write in Notion. `ingest-notes notion` stays
+for an export, or for an instance that wants a landed copy. An `apple` source
+whose writing has moved elsewhere is retired by removing it from
+`[notes.sources]`; what it landed stays the original for those notes, because
+nothing else is.
+
 ## The contract
 
 A note file is markdown with the frontmatter the record reads:
