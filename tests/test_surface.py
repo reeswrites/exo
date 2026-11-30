@@ -91,7 +91,10 @@ def test_any_of_survives_while_one_group_is_intact():
     offered = surface.resolve(served, disable=[], domains=[])
     assert "whats_relevant" in offered["tools"]   # survives on the blog
     assert "around_the_time" in offered["tools"]  # survives on consumption
-    assert offered["withheld"] == {"notes_on": surface.WITHHELD_ZONES}
+    # `context_for` is built around the owner's notes (ADR-0034); without them
+    # it retires rather than answering from the blog alone.
+    assert offered["withheld"] == {"notes_on": surface.WITHHELD_ZONES,
+                                   "context_for": surface.WITHHELD_ZONES}
 
 
 def test_any_of_needs_a_WHOLE_group_not_a_zone_from_each():

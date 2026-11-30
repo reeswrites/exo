@@ -134,6 +134,8 @@ repo's `src/index.js`.
 ```sh
 EXO_HOME=/path/to/your-instance node test/run.mjs      # D1/R2/AI stubbed
 EXO_HOME=/path/to/your-instance node test/sqlcheck.mjs # every query, against the real schema
+node test/against.mjs                                   # no bundle: in-memory fixtures
+node test/context_for.mjs                               # likewise
 node test/verify-embedding-space.mjs https://<your-worker>.workers.dev <token>
 ```
 
@@ -428,6 +430,7 @@ Adding one is a decision about exposure, not a feature increment.
 | `around_the_time` | * | lens | mixed | For any question framed by TIME rather than by topic: 'what was I up to last week', 'the week of Nov 8–14', 'in March', 'lately', 'has my listening or watching dropped since September' (one call per window, then compare). |
 | `backlog` | * | intent | pointer | What the owner has queued but not done — things they decided they wanted and have not gotten to. |
 | `consumption` | * | revealed | event | Counts and freshness only, NO titles. |
+| `context_for` | * | lens | mixed | USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. |
 | `facets` | * | revealed | judgement | For drinking questions: 'which beer styles do I rate highest', 'which breweries do I keep going back to', 'where in DC have I checked in most' or 'where can I get beer near X'. |
 | `medium` | * | lens | mixed | Everything about one medium in a single call: how much of it the owner consumes, how they rate it ON ITS OWN SCALE, what they own, and what they have written about it. |
 | `neighbors` | * | lens | mixed | How the owner's notes and standing memories connect. |

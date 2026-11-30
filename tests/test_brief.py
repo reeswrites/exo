@@ -52,7 +52,7 @@ _EVERYTHING = {z: 12_345_678 for z in (
 # particular is withheld on an instance with no film pool, so only this test
 # sees whether its entry still renders.
 _ENGINE_TOOLS = (
-    "whats_relevant", "against", "notes_on", "memories", "albums", "unheard", "consumption", "taste", "ratings",
+    "context_for", "whats_relevant", "against", "notes_on", "memories", "albums", "unheard", "consumption", "taste", "ratings",
     "facets", "watching", "reviews", "verdicts", "open_threads", "posts",
     "projects", "project_activity", "project_docs", "project_open", "places",
     "agenda", "history", "drafts", "recipes", "medium", "backlog",

@@ -28,6 +28,7 @@ part they cannot get themselves.
 | `open_threads` | report the unfinished questions you can see in drafts and stop there |
 | `around_the_time` | only matters when they asked about a period rather than a topic |
 | `against` | reversals are found by reading alone; say the sweep did not look for pushback |
+| `context_for` | make the separate calls below instead; nothing is lost but round trips |
 
 An instance offers a subset of the surface and a held zone retires its tool
 (ADR-0020). Check what is actually listed before you plan the sweep, and say
@@ -48,6 +49,11 @@ the later ones. Do not jump to the surface that looks most relevant.
 | 6 | `saves` | what they *read*. Input, never opinion |
 | 7 | `recent_topics`, then `thread` | what they argued out loud. Fresher than notes, which lag an act of capture |
 | 8 | `open_threads` | questions they asked themselves and never closed |
+
+Where `context_for` is offered, `context_for(topic, depth: "full")` covers
+steps 1, 6 and 8 plus pushback and links in one call, each section labelled
+whose words it holds (ADR-0034). Start there, then go on to the steps it does
+not cover (bodies, drafts, conversations).
 
 Where the question is whether they still hold a position, call `against` with
 that position as the claim right after step 1. It re-ranks the same corpus for

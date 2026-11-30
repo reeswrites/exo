@@ -97,6 +97,17 @@ selection is a machine's, the words are yours, and the calling agent judges
 whether a row actually disagrees. An empty answer is not agreement; the record
 holds almost no outside views.
 
+**`context_for` is the first call for an idea** (ADR-0034). Given a few
+keywords, a question or a quote, one call returns what associating it with the
+record needs: your notes and posts (verbatim, `authored`), other people's
+words from your saves (labelled others'), tensions from `against`'s ranker
+(`derived`), notes linked to the top hit (`neighbors`), and your open questions
+on it. Each row appears once and every section says whose words it holds.
+`depth: quick` is small and stays in the record; `depth: full` is bigger and
+tells the caller to search the web for outside views itself. It is for
+*associating*, not concluding: the agent points out connections and may pitch
+one, and the thinking stays yours. Empty sections do not mean nobody disagrees.
+
 **The record** keeps them separated by *who may write*, not by what the data is:
 
 | tier | what it is | written by |
@@ -287,6 +298,7 @@ ones:
 | [0031](docs/adr/0031-the-agent-changed-the-data-layer-did-not.md) | the agent changed; the data layer did not |
 | [0032](docs/adr/0032-a-link-the-owner-made-is-not-a-link-a-machine-suggests.md) | a link the owner made is not a link a machine suggests |
 | [0033](docs/adr/0033-against-looks-for-pushback-and-the-agent-judges-it.md) | `against` looks for pushback in the record, and the agent judges it |
+| [0034](docs/adr/0034-context-for-joins-what-associating-needs-and-the-owner-thinks.md) | `context_for` joins what associating needs; the owner does the thinking |
 
 ## Contributing
 
