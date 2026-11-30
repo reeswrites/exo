@@ -590,6 +590,14 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
                 # not matched (ADR-0009's argument). No window: a thread is
                 # already a rollup over time, and `last_touched` is its recency.
                 sql, params = _attention_select(manifest)
+            elif zone == "t1_memory":
+                # Row-level and NOT configurable (ADR-0030). Serving the zone
+                # lets Confirmed memories leave and nothing else: a Pending row
+                # is a machine's proposal the owner has not accepted, and a
+                # Superseded one is history, not a standing fact. Neither has a
+                # manifest switch, because "serve the proposals" is not a
+                # decision this file should be able to express.
+                sql, params = _memory_select(con, manifest)
             elif zone == "t0_chat_topic" and _has_column(con, "t0_chat_topic", "last_seen"):
                 # Attach the machine distillation. The columns are emitted
                 # ALWAYS, null when no cache exists — a schema that changes
@@ -793,6 +801,35 @@ def _attention_select(manifest: dict) -> tuple[str, list]:
     held = list(manifest.get("attention_threads", {}).get("hold_titles", []))
     return ("SELECT * FROM t0_attention_thread WHERE NOT list_contains(?::VARCHAR[], title)",
             [held or [""]])
+
+
+# The served shape of t1_memory, emitted even when the zone is empty: an
+# envelope-only parquet gives D1 a table with no `memory` column, and the
+# `memories` tool would fail on the day it was deployed rather than on the day
+# the first memory was confirmed (the t1_draft lesson).
+_MEMORY_COLS = ("memory", "subject", "quote", "status", "status_raw", "type", "authorship",
+                "source_kind", "source_path", "source_link", "line_key", "synced_at",
+                "superseded_by", "supersedes", "notion_id", "edited")
+
+
+def _memory_select(con, manifest: dict) -> tuple[str, list]:
+    """The served rows of t1_memory: Confirmed, and not about a held subject.
+
+    `memories.hold_subjects` names subjects that never leave, matched whole and
+    case-blind — named, not pattern-matched (ADR-0009's argument). It is a
+    second lock, not the first: what must never be served should never be in
+    the database at all, and the instance keeps it out by placement.
+    """
+    held = sorted({s.strip().lower() for s in
+                   manifest.get("memories", {}).get("hold_subjects", []) if s.strip()})
+    if not _has_column(con, "t1_memory", "status"):
+        cols = ", ".join(f"NULL::VARCHAR AS {c}" for c in _MEMORY_COLS)
+        return (f"SELECT *, {cols}, NULL::BOOLEAN AS superseded FROM t1_memory WHERE false", [])
+    return ("SELECT * FROM t1_memory WHERE status = 'Confirmed' AND grounds "
+            "AND NOT list_contains(?::VARCHAR[], lower(COALESCE(subject, '')))",
+            # Not `[""]`, the idiom elsewhere: a memory may have no subject,
+            # and an empty hold list must not hold every row that has none.
+            [held or ["\x00"]])
 
 
 def _hash_expr(col: str) -> str:

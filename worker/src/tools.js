@@ -723,6 +723,76 @@ export const TOOLS = {
     },
   },
 
+  memories: {
+    class: "authored", domain: "mind", kind: "text",
+    // ADR-0030. Only Confirmed rows are in the projection at all — publish
+    // drops Pending and Superseded-by-status rows before anything leaves — so
+    // every row here is one the owner said yes to, which is what makes the
+    // class `authored` even where a model drafted the wording. `quote` is the
+    // owner's own words where the row has some; `memory` may be a paraphrase.
+    reads: ["t1_memory"],
+    description:
+      "Standing facts, preferences and decisions about the owner that they confirmed one by one in their memories database: who they are, what they like, what they have decided, the people and projects in their life. Filter by `subject` (who or what it is about), `type` (Fact | Preference | Decision | Person | Project) or `text` (words in the memory, its subject or its quote). Each row carries its `status`, its `source` and `source_link` back to where it came from, and `notion_id`, the row itself. `quote` is the owner's verbatim words where the row has some; `memory` is the confirmed line, whose wording may have been drafted for their approval, so quote `quote` as theirs and report `memory` as what they confirmed. Rows another row has replaced are left out unless include_superseded:true, and then marked superseded. Read-only: to save a new memory, write it to the Notion database, never here. For what they WROTE at length on a topic, use notes_on.",
+    schema: {
+      type: "object",
+      properties: {
+        subject: { type: "string", description: "Who or what the memory is about; matched as a substring." },
+        type: { type: "string", description: "Fact | Preference | Decision | Person | Project" },
+        text: { type: "string", description: "Words to find in the memory, its subject or its quote." },
+        include_superseded: { type: "boolean", description: "Also return confirmed rows that a newer row has replaced, marked superseded." },
+        order: { type: "string", description: "recent (default, newest synced first) | oldest" },
+      },
+    },
+    async run(env, { subject, type, text, include_superseded, order }, ctx) {
+      const by = ordering(order, {
+        recent: "COALESCE(nullif(synced_at,''), created) DESC, memory",
+        oldest: "COALESCE(nullif(synced_at,''), created) ASC, memory",
+      });
+      const subj = subject ? likeOf(subject) : null;
+      const words = text ? likeOf(text) : null;
+      const rows = await q(
+        env,
+        `SELECT memory, subject, COALESCE(quote,'') AS quote, type, status,
+                COALESCE(superseded, 0) AS superseded, authorship,
+                source_kind AS source, source_path, source_link,
+                substr(COALESCE(nullif(synced_at,''), created, ''), 1, 10) AS synced,
+                notion_id
+         FROM t1_memory
+         WHERE status = 'Confirmed'
+           AND (? OR NOT COALESCE(superseded, 0))
+           AND (? IS NULL OR lower(COALESCE(subject,'')) LIKE ?)
+           AND (? IS NULL OR lower(COALESCE(type,'')) = lower(?))
+           AND (? IS NULL OR lower(memory) LIKE ? OR lower(COALESCE(subject,'')) LIKE ?
+                          OR lower(COALESCE(quote,'')) LIKE ?)
+         ORDER BY ${by.sql}, id
+         LIMIT ?`,
+        include_superseded ? 1 : 0,
+        subj, subj,
+        type ?? null, type ?? "",
+        words, words, words, words,
+        probe(ctx)
+      );
+      const shaped = rows.map((r) => ({
+        ...r,
+        superseded: Boolean(r.superseded) && r.superseded !== "false",
+        ...(r.quote ? {} : { quote: null }),
+      }));
+      const [span] = await q(env,
+        `SELECT count(*) AS n FROM t1_memory
+         WHERE status = 'Confirmed' AND NOT COALESCE(superseded, 0)`);
+      const out = ordered({
+        ...cap(shaped, ctx),
+        scope: `${span?.n ?? 0} standing memories, confirmed by the owner`,
+        voice: "`quote` is the owner's words verbatim; `memory` is the line they confirmed, which may have been drafted for them",
+      }, by);
+      if (rows.length === 0 && (subject || type || text)) {
+        out.note = [out.note, "no confirmed memory matched — for what they have written about it, try notes_on"]
+          .filter(Boolean).join(" · ");
+      }
+      return out;
+    },
+  },
+
   verdicts: {
     class: "authored", domain: "culture", kind: "text",
     reads: ["t1_verdicts"],

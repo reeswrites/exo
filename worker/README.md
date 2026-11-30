@@ -385,40 +385,41 @@ Adding one is a decision about exposure, not a feature increment.
 | tool | domain | class | kind | answers |
 |---|---|---|---|---|
 | `albums` | culture | revealed | event | The records the owner has played, one row per album, with what other listeners call each one. |
-| `collection` | culture | possession | entity | What the owner OWNS, which is not what they consumed: 89 vinyl records, 66 DVDs, 24 board games, 7 fragrances. |
-| `criticism` | culture | world | text | What the music press is publishing — titles, bylines, dates and the outlet's own blurb, from the underground outlets the owner follows, with the link to the piece. |
-| `releases` | culture | world | entity | Records that came out lately in the scenes the owner listens to, with what they have NOT already heard removed. |
+| `collection` | culture | possession | entity | For 'what do I own' and decisions about it: 'help me pick a fragrance from what I have', 'which records should I sell or never play' (order='played'), 'what board games do we have'. |
+| `criticism` | culture | world | text | For 'what's being written about <scene or artist>' and 'what's happening in a scene right now'. |
+| `releases` | culture | world | entity | For 'what's new in the scenes I like' and 'new records from <scene>'. |
 | `reviews` | culture | authored | text | The owner's written film reviews from Letterboxd — 115 of them, in their own words, each with a link. |
 | `streaming` | culture | world | entity | Films the owner can stream RIGHT NOW on a service they subscribe to, with what they have already watched removed. |
 | `taste` | culture | revealed | event | What the owner actually listens to, straight off the scrobble stream — revealed preference, as distinct from what they say. |
 | `unheard` | culture | world | entity | Records the owner has NOT played, for 'something I haven't heard'. |
 | `verdicts` | culture | authored | text | The owner's written opinions on books, films, tv and music — in their own words, with reasoning. |
 | `watching` | culture | revealed | entity | What the owner started and has not finished, per show: episodes watched, how long since the last one, and an episode total where one is known. |
-| `places` | table | authored | entity | Restaurants the owner has been to, with their own notes and ratings. |
-| `recipes` | table | authored | text | What the owner actually cooks — recipes they wrote up and published, with their source links. |
+| `places` | table | authored | entity | For 'where should I eat', 'restaurants I've liked in a neighbourhood', 'which of these Restaurant Week spots would I like', and dietary fit across places they have actually been. |
+| `recipes` | table | authored | text | For 'what have I cooked' and 'that recipe I made'. |
 | `drafts` | mind | authored | text | Longform pieces the owner is in the middle of writing — the state between a private note and a published post. |
+| `memories` | mind | authored | text | Standing facts, preferences and decisions about the owner that they confirmed one by one in their memories database: who they are, what they like, what they have decided, the people and projects in their life. |
 | `notes_on` | mind | authored | text | The owner's notes about a topic. |
 | `open_threads` | mind | intent | pointer | Questions the owner has asked themselves and not closed. |
 | `posts` | mind | authored | text | The owner's published blog — articles, essays, lists, project write-ups — as opposed to the private notes behind them. |
-| `recent_topics` | mind | dialogue | event | What the owner has been working through in conversation lately — titles and volume, not transcripts. |
+| `recent_topics` | mind | dialogue | event | For 'what has been on their mind lately', 'what are they working through this week or month', and 'when did they start thinking about X'. |
 | `thread` | mind | dialogue | text | One conversation. |
 | `whats_relevant` | mind | derived | vector | What has the owner written that bears on a topic? |
-| `project_activity` | workshop | revealed | event | What the owner actually worked on, dated — commit subjects from their own repos. |
-| `project_docs` | workshop | authored | text | The prose those repos carry: READMEs, CONTEXT glossaries, architecture decision records and plan documents. |
+| `project_activity` | workshop | revealed | event | For 'what have I been working or coding on', 'what did I do last week' and 'reconstruct my week'. |
+| `project_docs` | workshop | authored | text | For 'where does <project> stand', 'update the roadmap or plan for X' and 'did I already decide this'. |
 | `project_open` | workshop | intent | pointer | What is visibly unfinished in those repos: TODO and FIXME markers left in code, unchecked items in plan documents, and files sitting uncommitted. |
 | `projects` | workshop | possession | entity | The owner's repos — what they are building, what they set down, and what each one claims to be. |
 | `agenda` | commitments | intent | pointer | What the owner has committed to and where it stands — the item spine Kairos schedules from. |
 | `history` | commitments | revealed | event | What actually happened to the owner's commitments — the append-only log behind the item spine. |
 | `events` | world | world | entity | Upcoming DC events the owner could actually go to — a live pool merged from eight sources (library, theatre, improv, cinema, parties, music venues). |
 | `taste_profile` | world | authored | judgement | What the owner SAYS they like — stated preferences: venues and orgs they rate, things they seek out, things they avoid. |
-| `around_the_time` | * | lens | mixed | What was going on around a period: what the owner wrote, listened to, read or watched. |
+| `around_the_time` | * | lens | mixed | For any question framed by TIME rather than by topic: 'what was I up to last week', 'the week of Nov 8–14', 'in March', 'lately', 'has my listening or watching dropped since September' (one call per window, then compare). |
 | `backlog` | * | intent | pointer | What the owner has queued but not done — things they decided they wanted and have not gotten to. |
-| `consumption` | * | revealed | event | Shape and recency of what the owner consumes, per medium: how much, and how current the record is. |
-| `facets` | * | revealed | judgement | How the owner rates a medium BROKEN DOWN by a facet of the thing itself — for beer: by style family, by full style, by brewery, by venue, or by the beer. |
+| `consumption` | * | revealed | event | Counts and freshness only, NO titles. |
+| `facets` | * | revealed | judgement | For drinking questions: 'which beer styles do I rate highest', 'which breweries do I keep going back to', 'where in DC have I checked in most' or 'where can I get beer near X'. |
 | `medium` | * | lens | mixed | Everything about one medium in a single call: how much of it the owner consumes, how they rate it ON ITS OWN SCALE, what they own, and what they have written about it. |
-| `ratings` | * | revealed | judgement | What the owner rated and how highly, per medium. |
-| `saves` | * | intent | pointer | Links the owner bookmarked — 2,188 of them across nine years. |
-| `taste_summary` | * | derived | judgement | Derived summaries of the owner's taste: how their rating scales actually behave, and the clusters their loved items fall into. |
+| `ratings` | * | revealed | judgement | For 'what did I think of…', 'my favourite films or books or beers', 'what did I dislike' (order='lowest'), and anything that has to skip what they already know. |
+| `saves` | * | intent | pointer | Links the owner bookmarked — about 2,500 of them across nine years. |
+| `taste_summary` | * | derived | judgement | Read this before quoting ANY rating number: a restaurant 9.9 or a beer 3.75 means nothing without its scale. |
 
 <!-- TOOLS:END -->
 

@@ -1171,6 +1171,21 @@ if (hasThreads) {
   console.log("  (no t0_attention_thread in this bundle — skipped)");
 }
 
+console.log("\n── standing memories (ADR-0030) ──");
+const hasMemories = (await env.DB.prepare(
+  "SELECT 1 FROM sqlite_master WHERE type='table' AND name='t1_memory'").bind().all()).results.length > 0;
+if (hasMemories) {
+  // Whatever the bundle holds, nothing but Confirmed may be in it: publish is
+  // the lock, and this reads the table directly rather than through the tool.
+  const leaked = (await env.DB.prepare(
+    "SELECT count(*) AS n FROM t1_memory WHERE COALESCE(status,'') <> 'Confirmed'").bind().all()).results[0]?.n ?? 0;
+  ok(leaked === 0, `only Confirmed memories were published (${leaked} other)`);
+  const mem = await TOOLS.memories.run(env, {});
+  ok(mem.rows.every((r) => r.status === "Confirmed" && !r.superseded), `memories -> ${mem.rows.length}, all standing`);
+} else {
+  console.log("  (no t1_memory in this bundle — skipped)");
+}
+
 // the three named conversations must not be reachable by any route
 const HELD = ["Emergent relationship anarchy", "Group dating", "relationship compatibility"];
 

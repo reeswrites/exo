@@ -545,6 +545,10 @@ def run() -> None:
                      ("procedure", lambda: __import__(
                          "exo.loaders.procedure", fromlist=["load"]).load()),
                      ("item", items), ("item_event", item_events),
+                     # standing memories, from a Notion database the owner
+                     # confirms row by row (ADR-0030); Status sets the envelope
+                     ("memory", lambda: __import__(
+                         "exo.loaders.memories", fromlist=["load"]).load()),
                      # the owner's repos, from the snapshot `wh scan-projects` writes
                      ("project", _proj("repos")), ("project_commit", _proj("commits")),
                      ("project_doc", _proj("docs")), ("project_open", _proj("open_work"))):
@@ -558,7 +562,7 @@ def run() -> None:
 
     # Zones no core loader writes at all — an instance's own T1 material.
     core = {"notes", "verdicts", "visits", "film_review", "collection", "recipe",
-            "open_thread", "post", "draft", "procedure", "item", "item_event",
+            "open_thread", "post", "draft", "procedure", "item", "item_event", "memory",
             "project", "project_commit", "project_doc", "project_open"}
     for name, contributors in sorted(plugins.t1_loaders().items()):
         if name in core:

@@ -1,6 +1,6 @@
 # ADR-0013 — The read surface is a data layer, and Poke is the agent
 
-Status: accepted · 2026-08-19
+Status: accepted · 2026-08-19 · amended by [ADR-0031](0031-the-agent-changed-the-data-layer-did-not.md): the agent is now Claude / Claude Duet; the data-layer thesis stands
 
 ## Context
 

@@ -43,7 +43,7 @@ _EVERYTHING = {z: 12_345_678 for z in (
     "t1_project_commit", "t1_project_doc", "t1_visits", "t1_item",
     "t1_item_event", "t1_draft", "t1_recipe", "t0_chat_topic", "t0_raindrop",
     "t0_event", "t0_release", "t0_film_offer", "t0_criticism", "t1_taste",
-    "t0_taste_derived",
+    "t0_taste_derived", "t1_memory",
 )}
 
 # The tools the index names on an instance with every entry on. The worker test
@@ -52,7 +52,7 @@ _EVERYTHING = {z: 12_345_678 for z in (
 # particular is withheld on an instance with no film pool, so only this test
 # sees whether its entry still renders.
 _ENGINE_TOOLS = (
-    "whats_relevant", "notes_on", "albums", "unheard", "consumption", "taste", "ratings",
+    "whats_relevant", "notes_on", "memories", "albums", "unheard", "consumption", "taste", "ratings",
     "facets", "watching", "reviews", "verdicts", "open_threads", "posts",
     "projects", "project_activity", "project_docs", "project_open", "places",
     "agenda", "history", "drafts", "recipes", "medium", "backlog",

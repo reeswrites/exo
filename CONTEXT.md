@@ -46,8 +46,10 @@ Written only by ingest loaders. You do not author T0; you generate it by living.
 
 ### T1 — authored
 Your words and your records — notes, visits, verdicts, recipes, the item spine.
-Written only by you, by hand. Your markdown remains the source of truth; what
-sits in T1 is a rebuilt projection of it, never a second original.
+Written only by you, by hand. The original is wherever you write — Notion, for
+writing done there; the landed markdown, for a source with no live upstream —
+and what sits in T1 is a rebuilt index of it, never a second original
+(ADR-0029). Writes happen in the original, never through Exo.
 
 Two shapes of authorship live here and they are not interchangeable. The vault is
 **draft** — private, unfinished, where a position is still being worked out. The
@@ -92,10 +94,19 @@ and where a note lands are the contract, and the contract has one
 implementation, so an adapter cannot get them subtly wrong in its own way.
 
 ### the note file
-The landed markdown: frontmatter the record reads, body verbatim. It is the
-original, not a cache of one. `zones/t1/notes.parquet` is a projection thrown
-away on every rebuild; the file is the thing itself, greppable and diffable and
-readable by tools that have never heard of Exo.
+The landed markdown: frontmatter the record reads, body verbatim. For a source
+with no live upstream it is the original, not a cache of one; for a source
+declared the original upstream (Notion, read through the API) nothing is landed
+and the record is an index of the pages (ADR-0029). Either way
+`zones/t1/notes.parquet` is a projection thrown away on every rebuild.
+
+### standing memory
+One confirmed line about you — a fact, a preference, a decision — kept as a row
+in a database you review, not as a note (ADR-0030). A row arrives **Pending**,
+usually worded by a model, and is a proposal: held, never grounds. You flipping
+it to **Confirmed** is authorship, whoever drafted the words, and only then can
+it be served. **Superseded** rows are history, kept and never presented as
+current.
 
 ### landing
 The directory a source's notes land in, `notes/raw/<source>/`, one per source.

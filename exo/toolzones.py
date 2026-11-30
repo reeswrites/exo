@@ -89,6 +89,8 @@ TOOL_ZONES: dict[str, Reads] = {
     "posts": Reads(required=("t1_post", "t2_post_vec")),
     "drafts": Reads(required=("t1_draft",)),
     "recent_topics": Reads(required=("t0_attention_thread",)),
+    # Confirmed rows only reach the projection (ADR-0030); the zone is the answer.
+    "memories": Reads(required=("t1_memory",)),
     # Three of its four include-modes are turns. A `thread` that can only ever
     # return the title and the distillation is not this tool with less in it.
     "thread": Reads(required=("t0_chat", "t0_chat_topic")),
@@ -187,6 +189,7 @@ TOOL_DOMAINS: dict[str, str] = {
     "posts": "mind",
     "drafts": "mind",
     "recent_topics": "mind",
+    "memories": "mind",
     "thread": "mind",
     "verdicts": "culture",
     "reviews": "culture",

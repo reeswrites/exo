@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("fetch-goodreads")
     sub.add_parser("fetch-reading-log")
     sub.add_parser("fetch-attention-threads")
+    sub.add_parser("fetch-memories")
     sub.add_parser("fetch-raindrop")
     sub.add_parser("fetch-lastfm")
     sap = sub.add_parser("fetch-album-pool")
@@ -245,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "fetch-attention-threads":
         from .scripts_impl import fetch_attention_threads
         return fetch_attention_threads.run()
+    elif args.cmd == "fetch-memories":
+        from .scripts_impl import fetch_memories
+        return fetch_memories.run()
     elif args.cmd == "fetch-raindrop":
         from .scripts_impl import fetch_raindrop
         return fetch_raindrop.run()
