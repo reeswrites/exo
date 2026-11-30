@@ -408,6 +408,7 @@ Adding one is a decision about exposure, not a feature increment.
 | `watching` | culture | revealed | entity | What the owner started and has not finished, per show: episodes watched, how long since the last one, and an episode total where one is known. |
 | `places` | table | authored | entity | For 'where should I eat', 'restaurants I've liked in a neighbourhood', 'which of these Restaurant Week spots would I like', and dietary fit across places they have actually been. |
 | `recipes` | table | authored | text | For 'what have I cooked' and 'that recipe I made'. |
+| `against` | mind | derived | text | Rows from the owner's OWN record that might cut against a claim. |
 | `drafts` | mind | authored | text | Longform pieces the owner is in the middle of writing — the state between a private note and a published post. |
 | `memories` | mind | authored | text | Standing facts, preferences and decisions about the owner that they confirmed one by one in their memories database: who they are, what they like, what they have decided, the people and projects in their life. |
 | `notes_on` | mind | authored | text | The owner's notes about a topic. |

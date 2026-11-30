@@ -630,7 +630,235 @@ export function likeOf(s) {
 export const SAVES_QUERY_PREFIX = "Represent this sentence for searching relevant passages: ";
 export const SAVES_WEAK_BELOW = 0.59;
 
+/**
+ * `against` (ADR-0033): which of the owner's own rows might cut against a claim.
+ *
+ * Phase 1 stores nothing. It takes what `whats_relevant` already retrieves for
+ * the claim and re-ranks it on cheap, deterministic cues in the text: revision
+ * words, corrections, contrast, open questions, and when a row was written
+ * relative to the other matches. The cues fire on wording, not on stance — a
+ * "but" is not a disagreement — so every row says which cue fired (`why`) and
+ * the calling agent decides whether it actually disagrees (ADR-0013 §2).
+ *
+ * Weights are ordinal, not calibrated: a revision ("I was wrong", "no longer")
+ * outranks a correction ("actually"), which outranks an open question, which
+ * outranks a bare contrast word. A cue in a sentence that shares words with the
+ * claim counts in full; one elsewhere in a long note counts for half, because a
+ * "but" three pages from the topic says nothing about it.
+ */
+export const AGAINST_CUES = [
+  { cue: "revision", weight: 3,
+    re: /\b(i was wrong|i'?m wrong|i was mistaken|changed my mind|change my mind|no longer|used to (?:think|believe|feel|say)|not any ?more|on reflection|in hindsight|i take (?:it|that) back|i now think|now i think|i don'?t think that'?s right|rethink|reconsider(?:ed)?|walk(?:ed)? (?:it|that) back)\b/i },
+  { cue: "correction", weight: 2,
+    re: /\b(actually|in fact|turns out|it turned out|the opposite|the reverse|counter-?example|objection|i disagree|disagree|push ?back)\b/i },
+  { cue: "open question", weight: 1.5,
+    re: /\?|\b(not sure|unsure|unclear|i wonder|open question|i don'?t know|doubt(?:ful)?)\b/i },
+  { cue: "contrast", weight: 1,
+    re: /\b(but|however|although|though|on the other hand|whereas|yet|unless|except)\b/i },
+];
+// Days a row must postdate the earliest match before "written later" is said.
+const AGAINST_LATER_DAYS = 30;
+// How many hits to re-rank. A pool, not a page: D1 binds at most 100 values,
+// and the claim and the counter-phrasing share them.
+const AGAINST_POOL = 48;
+const AGAINST_COUNTER_POOL = 24;
+const AGAINST_EXCERPT = 420;
+const STOP = new Set(("that this with from have what about when they them their there "
+  + "which would could should into than then just more most some only also been being "
+  + "were will your does doesn make made like even much many very over such").split(" "));
+
+export function contentWords(s) {
+  return new Set(String(s ?? "").toLowerCase().match(/[a-z][a-z'-]{3,}/g)?.filter((w) => !STOP.has(w)) ?? []);
+}
+
+/** Sentences, verbatim, with their offsets — an excerpt must be the owner's words exactly. */
+function sentences(text) {
+  const out = [];
+  const re = /[^.!?\n]+(?:[.!?]+|\n|$)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].trim()) out.push({ s: m[0], at: m.index });
+    if (m[0] === "") re.lastIndex++;
+  }
+  return out;
+}
+
+/**
+ * The cues in one text, against the claim's words. Returns the best sentence's
+ * cues, the total weight, and a verbatim excerpt around it (null if no cue).
+ */
+export function againstCues(text, claimWords = new Set()) {
+  const body = String(text ?? "");
+  let best = null;
+  for (const { s, at } of sentences(body)) {
+    const hit = AGAINST_CUES.map((c) => ({ c, m: s.match(c.re) })).filter((x) => x.m);
+    if (!hit.length) continue;
+    const words = contentWords(s);
+    const near = [...claimWords].some((w) => words.has(w));
+    const weight = hit.reduce((a, { c }) => a + c.weight, 0) * (near ? 1 : 0.5);
+    if (!best || weight > best.weight) {
+      // A "sentence" can be a whole unpunctuated page; then centre on the cue.
+      const cueAt = at + Math.min(...hit.map(({ m }) => m.index));
+      const [sAt, sLen] = s.length > AGAINST_EXCERPT
+        ? [cueAt, 0] : [at, s.length];
+      best = { weight, at: sAt, len: sLen, near,
+               cues: hit.map(({ c, m }) => ({ cue: c.cue, match: m[0].trim() || m[0] })) };
+    }
+  }
+  if (!best) return { weight: 0, cues: [], excerpt: null };
+  // Centre the excerpt on the sentence, then widen to whole-ish context.
+  const pad = Math.max(0, Math.floor((AGAINST_EXCERPT - best.len) / 2));
+  const from = Math.max(0, best.at - pad);
+  const to = Math.min(body.length, best.at + best.len + pad);
+  const excerpt = (from > 0 ? "…" : "") + body.slice(from, to).trim() + (to < body.length ? "…" : "");
+  return { weight: best.weight, cues: best.cues, near: best.near, excerpt };
+}
+
+/**
+ * Rank candidates: each `{ key, kind, text, date, similarity, ... }`.
+ * Only rows with a text cue qualify — timing alone is not a reason to call a
+ * row a counterpoint, and padding with agreeing rows is the failure this tool
+ * exists to avoid. Timing adds weight and a `why` line. One row per source.
+ */
+export function rankAgainst(candidates, claim, { posts = [] } = {}) {
+  const words = contentWords(claim);
+  const dated = candidates.map((c) => c.date).filter(Boolean).sort();
+  const earliest = dated[0] ?? null;
+  const dayOf = (d) => Date.parse(`${String(d).slice(0, 10)}T00:00:00Z`);
+  const out = [];
+  for (const c of candidates) {
+    const t = againstCues(c.text, words);
+    if (!t.cues.length) continue;
+    const why = t.cues.map((x) => `${x.cue}: "${x.match}"${t.near ? "" : " (not in a sentence naming the claim's words)"}`);
+    let weight = t.weight;
+    if (c.date && earliest && (dayOf(c.date) - dayOf(earliest)) / 864e5 >= AGAINST_LATER_DAYS) {
+      weight += 0.75;
+      why.push(`later: written ${c.date.slice(0, 10)}, after a match from ${earliest.slice(0, 10)} on this topic`);
+    }
+    if (c.kind !== "post" && c.date) {
+      const before = posts.filter((p) => p.date && p.date < c.date && p.key !== c.key);
+      if (before.length) {
+        weight += 1;
+        why.push(`after publishing: written after the published post "${before[0].title}" (${before[0].date.slice(0, 10)})`);
+      }
+    }
+    out.push({ ...c, excerpt: t.excerpt, why, rank: Math.round((weight + 4 * (c.similarity ?? 0)) * 1000) / 1000 });
+  }
+  out.sort((a, b) => b.rank - a.rank || (b.similarity ?? 0) - (a.similarity ?? 0));
+  const seen = new Set();
+  return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
+}
+
+export const AGAINST_EMPTY =
+  "nothing the owner wrote that matched this claim carries a revision, correction, question or contrast cue. "
+  + "That does NOT mean nobody disagrees: this record holds almost none of anyone else's views, "
+  + "so search the web for outside dissent before treating the claim as unopposed.";
+
 export const TOOLS = {
+  // ADR-0033. The ranking and `why` are machine-computed, so the tool is
+  // derived (T2); every excerpt is the owner's verbatim words and says so.
+  against: {
+    class: "derived", domain: "mind", kind: "text",
+    reads: ["t2_atom", "t1_notes", "t1_post"],
+    description:
+      "Rows from the owner's OWN record that might cut against a claim. Call it before endorsing or building on a claim they hold, or when their confidence is rising with no new evidence. Retrieves what `whats_relevant` would for the claim, then re-ranks by cues in the text — revision ('I was wrong', 'no longer', 'used to think'), correction ('actually'), open questions, contrast ('but', 'however'), and notes written after earlier ones or after a published post on the same topic. Each row carries `excerpt` (verbatim, the owner's words — quote it as theirs), `title`, `date`, a link (`notion_id`, `link` or `url`) and `why`, the cue that fired. The cues match wording, not stance: YOU judge whether a row actually disagrees, and many will not. Pass `counter`, your own phrasing of the opposite claim, to also retrieve around that. An empty result does not mean nobody disagrees — the record holds almost no outside views, so search the web for outside dissent.",
+    schema: {
+      type: "object",
+      properties: {
+        claim: { type: "string", description: "The claim to look for pushback on, in a sentence." },
+        counter: { type: "string", description: "Optional: the opposite claim, phrased by you, to retrieve around as well." },
+      },
+      required: ["claim"],
+    },
+    async run(env, { claim, counter }, ctx) {
+      const pool = new Map();
+      const take = (hits, via) => {
+        for (const h of hits ?? []) {
+          const id = `${h.kind}:${h.id ?? h.ref}`;
+          const had = pool.get(id);
+          // `via` names whichever phrasing the row sits closer to.
+          if (!had || h.score > had.score) pool.set(id, { ...h, via });
+        }
+      };
+      take(await search(env, claim, { k: AGAINST_POOL }), "claim");
+      if (counter) take(await search(env, counter, { k: AGAINST_COUNTER_POOL }), "counter");
+      const hits = [...pool.values()];
+      const scope = `${hits.length} rows retrieved for the claim${counter ? " and its counter" : ""}, re-ranked by text cues`;
+      const voice = "`excerpt` is the owner's words verbatim (authored); the order and `why` are machine-computed (derived) and say why a row surfaced, not that it disagrees";
+      if (!hits.length) return { rows: [], returned_count: 0, has_more: false, scope, voice, note: AGAINST_EMPTY };
+
+      const list = (xs) => xs.map(() => "?").join(",");
+      const atomIds = [...new Set(hits.filter((h) => h.kind === "atom").map((h) => h.id))];
+      const atoms = new Map();
+      if (atomIds.length) {
+        for (const r of await q(env,
+          `SELECT id, text, origin_ref FROM t2_atom WHERE id IN (${list(atomIds)})`, ...atomIds)) atoms.set(r.id, r);
+      }
+      const refs = [...new Set([
+        ...hits.filter((h) => h.kind === "note").map((h) => h.ref),
+        ...[...atoms.values()].map((a) => a.origin_ref),
+      ].filter(Boolean))];
+      const notes = new Map();
+      if (refs.length) {
+        for (const r of await q(env,
+          `SELECT origin_ref, title, substr(COALESCE(created, ''), 1, 10) AS created, notion_id, link, body
+           FROM t1_notes WHERE origin_ref IN (${list(refs)})`, ...refs)) notes.set(r.origin_ref, r);
+      }
+      const slugs = [...new Set(hits.filter((h) => h.kind === "post").map((h) => h.ref).filter(Boolean))];
+      const postRows = new Map();
+      if (slugs.length) {
+        for (const r of await q(env,
+          `SELECT slug, title, url, substr(COALESCE(published, ''), 1, 10) AS published, body
+           FROM t1_post WHERE slug IN (${list(slugs)})`, ...slugs)) postRows.set(r.slug, r);
+      }
+
+      const candidates = [];
+      for (const h of hits) {
+        if (h.kind === "atom") {
+          const a = atoms.get(h.id);
+          if (!a) continue;
+          const n = notes.get(a.origin_ref);
+          candidates.push({ key: `note:${a.origin_ref}`, kind: "span", title: n?.title ?? h.label, text: a.text,
+            date: n?.created || null, notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null,
+            similarity: h.score, via: h.via });
+        } else if (h.kind === "note") {
+          const n = notes.get(h.ref);
+          if (!n) continue;
+          candidates.push({ key: `note:${h.ref}`, kind: "note", title: n.title, text: n.body,
+            date: n.created || null, notion_id: n.notion_id || null, link: n.link || null,
+            similarity: h.score, via: h.via });
+        } else if (h.kind === "post") {
+          const p = postRows.get(h.ref);
+          if (!p) continue;
+          candidates.push({ key: `post:${h.ref}`, kind: "post", title: p.title, text: p.body,
+            date: p.published || null, url: p.url || postUrl(env, h.ref).url || null,
+            similarity: h.score, via: h.via });
+        }
+      }
+      const posts = candidates.filter((c) => c.kind === "post")
+        .map((c) => ({ key: c.key, title: c.title, date: c.date })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+      const ranked = rankAgainst(candidates, claim, { posts });
+
+      const rows = ranked.map((r) => ({
+        kind: r.kind,
+        title: r.title || null,
+        excerpt: r.excerpt,
+        excerpt_class: "authored",
+        date: r.date,
+        ...(r.notion_id ? { notion_id: r.notion_id } : {}),
+        ...(r.link ? { link: r.link } : {}),
+        ...(r.url ? { url: r.url } : {}),
+        why: r.why,
+        similarity: r.similarity,
+        ...(r.via === "counter" ? { via: "counter" } : {}),
+      }));
+      const out = { ...cap(rows, ctx), scope, voice, order: "cue weight, then similarity" };
+      if (!rows.length) out.note = [out.note, AGAINST_EMPTY].filter(Boolean).join(" · ");
+      else out.note = [out.note, "an empty or short list is not evidence of agreement: the record holds almost no outside views — search the web for outside dissent"].filter(Boolean).join(" · ");
+      return out;
+    },
+  },
+
   whats_relevant: {
     class: "derived", domain: "mind", kind: "vector",
     reads: ["t2_atom", "t1_notes", "t1_post"],

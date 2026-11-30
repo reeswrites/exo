@@ -89,6 +89,14 @@ edges a machine suggests, never grounds and rebuilt on every derive. The
 `neighbors` tool walks both and lets a path cross at most one suggested edge;
 an edge is published only if both its ends are.
 
+**`against` looks for pushback in your own record** (ADR-0033). Given a
+claim, it re-ranks what `whats_relevant` retrieves by text cues — revision,
+correction, open questions, contrast, and later notes on the same topic — and
+returns verbatim excerpts with a `why` naming the cue. It is `derived`: the
+selection is a machine's, the words are yours, and the calling agent judges
+whether a row actually disagrees. An empty answer is not agreement; the record
+holds almost no outside views.
+
 **The record** keeps them separated by *who may write*, not by what the data is:
 
 | tier | what it is | written by |
@@ -278,6 +286,7 @@ ones:
 | [0030](docs/adr/0030-a-memory-is-a-row-and-confirming-it-is-authorship.md) | a memory is a row, and confirming it is authorship |
 | [0031](docs/adr/0031-the-agent-changed-the-data-layer-did-not.md) | the agent changed; the data layer did not |
 | [0032](docs/adr/0032-a-link-the-owner-made-is-not-a-link-a-machine-suggests.md) | a link the owner made is not a link a machine suggests |
+| [0033](docs/adr/0033-against-looks-for-pushback-and-the-agent-judges-it.md) | `against` looks for pushback in the record, and the agent judges it |
 
 ## Contributing
 

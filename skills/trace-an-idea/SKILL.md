@@ -27,6 +27,7 @@ part they cannot get themselves.
 | `recent_topics`, `thread` | the freshest layer is gone; say the trace stops at the last written note |
 | `open_threads` | report the unfinished questions you can see in drafts and stop there |
 | `around_the_time` | only matters when they asked about a period rather than a topic |
+| `against` | reversals are found by reading alone; say the sweep did not look for pushback |
 
 An instance offers a subset of the surface and a held zone retires its tool
 (ADR-0020). Check what is actually listed before you plan the sweep, and say
@@ -47,6 +48,11 @@ the later ones. Do not jump to the surface that looks most relevant.
 | 6 | `saves` | what they *read*. Input, never opinion |
 | 7 | `recent_topics`, then `thread` | what they argued out loud. Fresher than notes, which lag an act of capture |
 | 8 | `open_threads` | questions they asked themselves and never closed |
+
+Where the question is whether they still hold a position, call `against` with
+that position as the claim right after step 1. It re-ranks the same corpus for
+revision, correction, question and contrast cues and says which cue fired. A
+cue is not a reversal; read the excerpt before calling it one (ADR-0033).
 
 Two notes on the conversation surfaces. `recent_topics` matches on the title,
 the gist and where the thread landed, so a short topic word works better than a

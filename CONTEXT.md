@@ -115,6 +115,14 @@ link, a Supersedes, a suggestion you accepted. A **t2 link** is one a machine
 suggests because two texts read alike: never grounds, and a path through the
 graph may cross at most one. An edge leaves this machine only if both its ends do.
 
+### pushback
+A row from your own record that might cut against a claim: a revision, a
+correction, an open question, a contrast, or a later note on the same topic.
+`against` finds candidates by text cues and says which cue fired; whether one
+actually disagrees is the calling agent's judgement, never the surface's
+(ADR-0033). The record holds almost no outside views, so no pushback found is
+not the same as none existing.
+
 ### landing
 The directory a source's notes land in, `notes/raw/<source>/`, one per source.
 Its own, because publication matches a note's path zone by longest declared
