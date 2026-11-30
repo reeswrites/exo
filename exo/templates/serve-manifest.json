@@ -54,6 +54,8 @@
     "t0_chat_topic": "serve",
     "t0_attention_thread": "serve",
     "t1_memory": "serve",
+    "t1_link": "serve",
+    "t2_link": "serve",
     "t0_tv": "serve",
     "t0_anime": "serve",
     "t1_project": "serve",
@@ -67,6 +69,8 @@
     "t1_procedure": "serve"
   },
   "zone_notes": {
+    "t1_link": "Links you made between notes and memories — Notion relations, [[wiki]] links, pasted page links, Supersedes, accepted suggestions (ADR-0032). An edge publishes only when BOTH of its ends are served rows, whatever this line says.",
+    "t2_link": "Similarity edges a machine suggests between notes and confirmed memories (ADR-0032). Never grounds; the `neighbors` tool lets a path cross at most one. Both ends must be served for an edge to publish.",
     "t1_memory": "Standing memories from a Notion database you confirm row by row (ADR-0030). Serving the zone publishes CONFIRMED rows only, and that is not configurable: Pending rows are a machine's proposals and Superseded rows are history, and neither leaves. Subjects named in `memories.hold_subjects` never leave either.",
     "t0_anime": "Your MyAnimeList list. The one source here carrying how MANY episodes a series has, which is what turns \"five watched\" into \"five of twelve\" \u2014 plus your 1-10 scores and your own Dropped / On-Hold words. Grade it `profile` in zone_exposure only if your MAL profile really is public.",
     "t0_attention_thread": "Threads of thinking that have held your attention across chats, from a Notion database a skill keeps. Titles, touch counts and dates, plus a machine-written summary and dated moves \u2014 what `recent_topics` reads.",

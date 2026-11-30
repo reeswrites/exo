@@ -535,6 +535,12 @@ def build(served_counts: dict[str, int] | None = None,
     A("- **across the record** — `medium` for everything about one medium in one "
       "call; `backlog` for what was queued and not done; `around_the_time` for a "
       "period rather than a topic")
+    # The graph is a lens too, but it needs the owner's own links to exist.
+    links_n = counts.get("t1_link", 0)
+    if links_n:
+        A(f"- **how things connect** — {links_n:,} links {config.OWNER} made between "
+          "notes and memories, plus machine-suggested ones marked as such (`neighbors`, "
+          "from any notion_id)")
     # Ownership is invisible unless advertised: an assistant will not guess that
     # a personal-context server knows what is on the owner's shelves. Owning is a
     # stronger signal than playing once.

@@ -793,6 +793,138 @@ export const TOOLS = {
     },
   },
 
+  neighbors: {
+    class: "lens", domain: "*", kind: "mixed",
+    // ADR-0032. A lens: the edges join rows the other tools own — notes and
+    // standing memories — and the answer is about how they connect, not about
+    // any one zone. Two tiers of edge and they are never blurred: a t1 edge is
+    // a link the owner made and is followed freely; a t2 edge is a machine's
+    // similarity suggestion and a path may cross at most ONE, so a chain of
+    // suggestions can never pass for a connection the owner drew.
+    reads: ["t1_link", "t2_link"],
+    description:
+      "How the owner's notes and standing memories connect. Starting from one node, walks links outward up to `hops` steps (default 1, max 3) and returns every node reached with the path that got there and, for each hop, WHY the link exists: `edge_type` (relation, wikilink, mention, supersedes, accepted, similar), `via` (the Notion property, the [[title]], the score) and `tier`. Tier t1 is a link the owner made; tier t2 is a similarity suggestion a machine made, never the owner's claim, and a path crosses at most one of those. Start from `id` — the `notion_id` that notes_on, whats_relevant and memories return — or from `title`, matched against note titles and memory text. `edge_types` narrows which links to follow (e.g. 'relation,wikilink' for only links the owner made). Read-only: to link two things, link them in Notion.",
+    schema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "A node id: a Notion page id (notion_id) or a `ref:` id from a previous neighbors answer." },
+        title: { type: "string", description: "Instead of id: words from a note title or a memory." },
+        hops: { type: "number", description: "How far to walk, 1-3 (default 1)." },
+        edge_types: { type: "string", description: "Comma-separated: relation, wikilink, mention, supersedes, accepted, similar. Default all." },
+      },
+    },
+    async run(env, { id, title, hops, edge_types }, ctx) {
+      const KNOWN = ["relation", "wikilink", "mention", "supersedes", "accepted", "similar"];
+      const asked = (Array.isArray(edge_types) ? edge_types : String(edge_types ?? "").split(","))
+        .map((t) => t.trim().toLowerCase()).filter(Boolean);
+      const types = asked.length ? KNOWN.filter((t) => asked.includes(t)) : KNOWN;
+      const unknown = asked.filter((t) => !KNOWN.includes(t));
+      const depth = Math.max(1, Math.min(3, Number.isInteger(hops) ? hops : 1));
+      const has = async (t) => (await q(env,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name = ?", t)).length > 0;
+      const t1 = await has("t1_link");
+      const t2 = types.includes("similar") && await has("t2_link");
+      if (!t1 && !t2) return { rows: [], note: "no links are published on this instance" };
+
+      const COLS = "src, dst, edge_type, via, src_kind, src_label, dst_kind, dst_label";
+      const norm = (x) => { const v = String(x ?? "").trim(); return v.startsWith("ref:") ? v : v.replace(/-/g, "").toLowerCase(); };
+      let start = id ? norm(id) : null;
+      let startLabel = null;
+      if (!start && title) {
+        const like = likeOf(title);
+        // Shortest matching label first: 'walking' should find the memory
+        // that says it, not a long note that mentions it in passing.
+        const hits = [
+          ...(t1 ? await q(env,
+            `SELECT node, label FROM (
+               SELECT src AS node, src_label AS label FROM t1_link WHERE lower(src_label) LIKE ?
+               UNION SELECT dst, dst_label FROM t1_link WHERE lower(dst_label) LIKE ?)
+             ORDER BY length(label), node LIMIT 1`, like, like) : []),
+          ...(t2 ? await q(env,
+            `SELECT node, label FROM (
+               SELECT src AS node, src_label AS label FROM t2_link WHERE lower(src_label) LIKE ?
+               UNION SELECT dst, dst_label FROM t2_link WHERE lower(dst_label) LIKE ?)
+             ORDER BY length(label), node LIMIT 1`, like, like) : []),
+        ].sort((a, b) => a.label.length - b.label.length || (a.node < b.node ? -1 : 1));
+        const [hit] = hits;
+        if (!hit) return { rows: [], note: `no linked note or memory matches '${title}' — it may have no links yet; try notes_on or memories for its id` };
+        start = hit.node; startLabel = hit.label;
+      }
+      if (!start) return { rows: [], error: "pass id or title" };
+
+      // One frontier per hop. A state is (node, whether its path already used
+      // a t2 edge); a node reached by an owner-only path is never revisited by
+      // a path that needed a suggestion, which is the stronger claim.
+      const FRONTIER = 40;   // 2 binds each + types: under D1's 100-parameter cap
+      const reached = new Map([[start, { t2: false, path: [] }]]);
+      let frontier = [start];
+      const out = [];
+      const placeholders = (n) => Array(n).fill("?").join(",");
+      for (let hop = 1; hop <= depth && frontier.length; hop++) {
+        const ids = frontier.slice(0, FRONTIER);
+        const tps = types.filter((t) => t !== "similar");
+        const edges = [];
+        if (t1 && tps.length) {
+          edges.push(...(await q(env,
+            `SELECT ${COLS}, NULL AS score, 't1' AS tier FROM t1_link
+             WHERE (src IN (${placeholders(ids.length)}) OR dst IN (${placeholders(ids.length)}))
+               AND edge_type IN (${placeholders(tps.length)})
+             ORDER BY src, dst, edge_type, via LIMIT 400`, ...ids, ...ids, ...tps)));
+        }
+        if (t2) {
+          edges.push(...(await q(env,
+            `SELECT ${COLS}, score, 't2' AS tier FROM t2_link
+             WHERE src IN (${placeholders(ids.length)}) OR dst IN (${placeholders(ids.length)})
+             ORDER BY score DESC, src, dst LIMIT 400`, ...ids, ...ids)));
+        }
+        const next = [];
+        for (const node of ids) {
+          const from = reached.get(node);
+          for (const e of edges) {
+            if (e.src !== node && e.dst !== node) continue;
+            const forward = e.src === node;
+            const other = forward ? e.dst : e.src;
+            const viaT2 = e.tier === "t2";
+            if (viaT2 && from.t2) continue;                    // one suggestion per path
+            const seen = reached.get(other);
+            const t2used = from.t2 || viaT2;
+            if (seen && (!seen.t2 || t2used)) continue;      // already reached as well or better
+            const step = {
+              from: node, to: other, edge_type: e.edge_type, via: e.via, tier: e.tier,
+              direction: forward ? "out" : "in",
+              why: viaT2 ? `suggested: similar text (${e.via}), not a link the owner made`
+                         : `a link the owner made (${e.edge_type}: ${e.via})`,
+              ...(viaT2 && e.score != null ? { score: e.score } : {}),
+            };
+            const path = [...from.path, step];
+            if (!seen) {
+              out.push({ id: other, kind: forward ? e.dst_kind : e.src_kind,
+                         label: forward ? e.dst_label : e.src_label, hops: hop, suggested: t2used, path });
+              next.push(other);
+            } else {
+              // A t2 path was the first way in; an owner-only one replaces it.
+              const row = out.find((r) => r.id === other);
+              if (row) Object.assign(row, { hops: hop, suggested: false, path });
+            }
+            reached.set(other, { t2: t2used, path });
+            if (!startLabel && node === start) startLabel = forward ? e.src_label : e.dst_label;
+          }
+        }
+        frontier = next;
+      }
+      out.sort((a, b) => a.hops - b.hops || Number(a.suggested) - Number(b.suggested) || (a.id < b.id ? -1 : 1));
+      return {
+        ...cap(out, ctx),
+        start: { id: start, label: startLabel },
+        hops: depth,
+        edge_types: types,
+        rule: "t1 edges are links the owner made and are followed freely; a path crosses at most one t2 (suggested) edge",
+        ...(unknown.length ? { note: `ignored unknown edge types: ${unknown.join(", ")}` } : {}),
+        ...(out.length === 0 ? { note: "nothing links to this node yet" } : {}),
+      };
+    },
+  },
+
   verdicts: {
     class: "authored", domain: "culture", kind: "text",
     reads: ["t1_verdicts"],

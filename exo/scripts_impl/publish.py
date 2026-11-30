@@ -33,6 +33,10 @@ from .. import catalog, config, surface, toolzones
 # Zones filtered by note provenance rather than copied wholesale.
 _NOTE_DERIVED = {"t1_notes", "t2_atom", "t2_atom_vec", "t2_note_vec"}
 
+# Edges between nodes (ADR-0032). Filtered by BOTH endpoints being served, so
+# they need the held-note set too: an edge into a held note is a pointer at it.
+_LINK_ZONES = {"t1_link", "t2_link"}
+
 # The publicity axis (ADR-0019). Independent of serve/hold: this says nothing
 # about whether a row may leave, only about whether a stranger holding ALL of
 # them costs anything. Closed vocabulary, ordered least public first, because
@@ -335,7 +339,7 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
         # "is t1_notes available". Skipping the guard because the notes happen
         # to be absent, while emitting t2_atom from somewhere, is the leak this
         # whole section exists to prevent.
-        notes_in_scope = bool(set(served_zones) & _NOTE_DERIVED)
+        notes_in_scope = bool(set(served_zones) & (_NOTE_DERIVED | _LINK_ZONES))
         if not notes_in_scope:
             print("  no note-derived zone in scope — skipping both axes and the content guard")
             held: set[str] = set()
@@ -590,6 +594,12 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
                 # not matched (ADR-0009's argument). No window: a thread is
                 # already a rollup over time, and `last_touched` is its recency.
                 sql, params = _attention_select(manifest)
+            elif zone in _LINK_ZONES:
+                # An edge leaves only if both of its ends do. The node set is
+                # what the note and memory branches publish, recomputed from the
+                # same rules rather than read back off their output, so a run
+                # scoped to the links alone still filters correctly.
+                sql, params = _link_select(con, zone, manifest, zones, served_folders, held)
             elif zone == "t1_memory":
                 # Row-level and NOT configurable (ADR-0030). Serving the zone
                 # lets Confirmed memories leave and nothing else: a Pending row
@@ -801,6 +811,47 @@ def _attention_select(manifest: dict) -> tuple[str, list]:
     held = list(manifest.get("attention_threads", {}).get("hold_titles", []))
     return ("SELECT * FROM t0_attention_thread WHERE NOT list_contains(?::VARCHAR[], title)",
             [held or [""]])
+
+
+def _served_nodes(con, manifest: dict, decisions: dict, served_folders: list[str],
+                  held: set[str]) -> list[str]:
+    """Every node id a served row carries: notes that pass both axes and the
+    content guard, and Confirmed memories that pass theirs. A zone the manifest
+    holds contributes no nodes, whatever its rows say."""
+    nodes: list[str] = []
+    if decisions.get("t1_notes") == "serve" and _has_column(con, "t1_notes", "body"):
+        nid = "nullif(notion_id, '')" if _has_column(con, "t1_notes", "notion_id") else "NULL"
+        nodes += [n for (n,) in con.execute(f"""
+            SELECT DISTINCT COALESCE(lower(replace({nid}, '-', '')),
+                                     'ref:' || {_hash_expr('origin_ref')})
+            FROM t1_notes
+            WHERE list_contains(?::VARCHAR[], folder)
+              AND NOT list_contains(?::VARCHAR[], origin_ref)""",
+            [served_folders, sorted(held) or [""]]).fetchall()]
+    if decisions.get("t1_memory") == "serve" and _has_column(con, "t1_memory", "status"):
+        msql, mparams = _memory_select(con, manifest)
+        nodes += [n for (n,) in con.execute(
+            f"SELECT DISTINCT notion_id FROM ({msql}) WHERE COALESCE(notion_id, '') <> ''",
+            mparams).fetchall()]
+    return sorted(set(nodes))
+
+
+def _link_select(con, zone: str, manifest: dict, decisions: dict,
+                 served_folders: list[str], held: set[str]) -> tuple[str, list]:
+    if not _has_column(con, zone, "src"):
+        extra = ", NULL::DOUBLE AS score" if zone == "t2_link" else ""
+        return (f"SELECT *, NULL::VARCHAR AS src, NULL::VARCHAR AS dst, "
+                f"NULL::VARCHAR AS edge_type, NULL::VARCHAR AS via, "
+                f"NULL::VARCHAR AS src_kind, NULL::VARCHAR AS src_label, "
+                f"NULL::VARCHAR AS dst_kind, NULL::VARCHAR AS dst_label{extra} "
+                f"FROM {zone} WHERE false", [])
+    nodes = _served_nodes(con, manifest, decisions, served_folders, held) or ["\x00"]
+    # origin_ref is the source node id here, never a path; it is still hashed
+    # so no column in the projection can carry a filename by accident.
+    return (f"""SELECT * EXCLUDE (origin_ref), {_hash_expr('origin_ref')} AS origin_ref
+                FROM {zone}
+                WHERE list_contains(?::VARCHAR[], src) AND list_contains(?::VARCHAR[], dst)""",
+            [nodes, nodes])
 
 
 # The served shape of t1_memory, emitted even when the zone is empty: an

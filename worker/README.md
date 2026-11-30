@@ -417,6 +417,7 @@ Adding one is a decision about exposure, not a feature increment.
 | `consumption` | * | revealed | event | Counts and freshness only, NO titles. |
 | `facets` | * | revealed | judgement | For drinking questions: 'which beer styles do I rate highest', 'which breweries do I keep going back to', 'where in DC have I checked in most' or 'where can I get beer near X'. |
 | `medium` | * | lens | mixed | Everything about one medium in a single call: how much of it the owner consumes, how they rate it ON ITS OWN SCALE, what they own, and what they have written about it. |
+| `neighbors` | * | lens | mixed | How the owner's notes and standing memories connect. |
 | `ratings` | * | revealed | judgement | For 'what did I think of…', 'my favourite films or books or beers', 'what did I dislike' (order='lowest'), and anything that has to skip what they already know. |
 | `saves` | * | intent | pointer | Links the owner bookmarked — about 2,500 of them across nine years. |
 | `taste_summary` | * | derived | judgement | Read this before quoting ANY rating number: a restaurant 9.9 or a beer 3.75 means nothing without its scale. |
