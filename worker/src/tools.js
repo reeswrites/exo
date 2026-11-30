@@ -754,7 +754,354 @@ export const AGAINST_EMPTY =
   + "That does NOT mean nobody disagrees: this record holds almost none of anyone else's views, "
   + "so search the web for outside dissent before treating the claim as unopposed.";
 
+/**
+ * `context_for` (ADR-0034): what associating an idea with the record needs, in one call.
+ *
+ * A fixed composition of reads the surface already has — notes and posts by
+ * meaning, saves by meaning, `against`'s cue ranker over the same pool,
+ * `neighbors` from the top note, and open threads by word overlap — with one
+ * byte budget the server enforces and each row shown once. It stores nothing
+ * and decides nothing: it labels whose words each section holds, and the
+ * calling agent points out connections; the owner does the thinking (ADR-0013 §2).
+ *
+ * Rows come back flat, each tagged with its `section`, so the cap, the audit
+ * row count and `has_more` mean what they mean on every other tool; the
+ * per-section labels ride beside them in `sections`.
+ */
+export const CONTEXT_DEPTHS = {
+  // Ordinary answers, often on a phone: small, and the owner's own record only.
+  "quick": { bytes: 6000, excerpt: 500, notes: 3, others: 2, tensions: 2, linked: 3, threads: 2, hops: 1, suggested: false },
+  // A sit-down dig. Under the 16KB cap with room for the envelope.
+  "full": { bytes: 15500, excerpt: 1200, notes: 8, others: 6, tensions: 5, linked: 8, threads: 5, hops: 2, suggested: true },
+};
+// Each section's guaranteed share of the row budget, so one long note cannot
+// push tensions or others' views out. What a section leaves unused is lent on.
+const CONTEXT_SHARE = { notes: 0.34, others: 0.2, tensions: 0.2, linked: 0.13, threads: 0.13 };
+export const CONTEXT_SECTIONS = Object.keys(CONTEXT_SHARE);
+const CONTEXT_POOL = 48;
+const CONTEXT_SAVES_POOL = 24;
+
+export const CONTEXT_LABELS = {
+  "notes": { class: "authored", tier: "T1",
+    voice: "the owner's words verbatim — quote as theirs. kind 'draft' is a private note; kind 'published' is a post: link `url` rather than paraphrasing it back to them" },
+  "others": { class: "intent", tier: "T0",
+    voice: "other people's words (`text`, by `by`) — NEVER quote as the owner's. A save means it caught their attention, not that they agreed or finished it. Only `owner_note` is the owner's own words" },
+  "tensions": { class: "derived", tier: "T2",
+    voice: "`excerpt` is the owner's words verbatim; the selection and `why` are machine-computed. Cues match wording, not stance: YOU judge whether a row disagrees. `ref` points at a row shown above" },
+  "linked": { class: "lens", tier: "T1 edges; T2 where `suggested`",
+    voice: "how notes connect. A t1 hop is a link the owner made; a `suggested` row came through one machine similarity edge and is never the owner's claim. `ref` points at a row shown above" },
+  "threads": { class: "intent", tier: "T1",
+    voice: "questions the owner asked and has not closed — pointers to unfinished thinking, not positions" },
+};
+export const CONTEXT_EMPTY = {
+  notes: "no note or post sits close to this — try notes_on with other words before concluding they never wrote about it",
+  others: "no save sits close to this. Absence is not evidence nobody else has written on it",
+  tensions: AGAINST_EMPTY,
+  linked: "nothing links to the top note yet, or links are not published here",
+  threads: "no open question shares words with this",
+};
+
+/** A verbatim window of `body` around the sentence sharing most words with the idea. */
+export function bestPassage(body, words, max) {
+  const text = String(body ?? "");
+  if (text.length <= max) return text.trim();
+  let best = null;
+  for (const { s, at } of sentences(text)) {
+    const w = contentWords(s);
+    const n = [...words].filter((x) => w.has(x)).length;
+    if (!best || n > best.n) best = { n, at, len: Math.min(s.length, max) };
+  }
+  const { at, len } = best && best.n > 0 ? best : { at: 0, len: 0 };
+  const pad = Math.max(0, Math.floor((max - len) / 2));
+  const from = at === 0 ? 0 : Math.max(0, at - pad);
+  const to = Math.min(text.length, from + max);
+  return (from > 0 ? "…" : "") + text.slice(from, to).trim() + (to < text.length ? "…" : "");
+}
+
+/** Word overlap with a little stemming: 'expansion' meets 'expansionism'. */
+export function overlap(words, text) {
+  const stem = (w) => (w.length >= 6 ? w.slice(0, 6) : w);
+  const want = new Set([...words].map(stem));
+  return [...new Set([...contentWords(text)].map(stem))].filter((w) => want.has(w)).length;
+}
+
+/**
+ * Fit sections into one byte budget and one row cap. Each section first gets
+ * its floor (its share of the budget); the leftover is then lent in section
+ * order. Returns the kept rows, flat, and how many each section held back.
+ */
+export function fitSections(bySection, budget, rowCap) {
+  const size = (r) => JSON.stringify(r).length + 1;
+  const kept = Object.fromEntries(CONTEXT_SECTIONS.map((s) => [s, []]));
+  const used = Object.fromEntries(CONTEXT_SECTIONS.map((s) => [s, 0]));
+  let total = 0, count = 0;
+  for (const s of CONTEXT_SECTIONS) {
+    const floor = Math.floor(budget * CONTEXT_SHARE[s]);
+    for (const r of bySection[s] ?? []) {
+      if (count >= rowCap || used[s] + size(r) > floor) break;
+      kept[s].push(r); used[s] += size(r); total += size(r); count++;
+    }
+  }
+  for (const s of CONTEXT_SECTIONS) {
+    for (const r of (bySection[s] ?? []).slice(kept[s].length)) {
+      if (count >= rowCap || total + size(r) > budget) break;
+      kept[s].push(r); total += size(r); count++;
+    }
+  }
+  const held = Object.fromEntries(CONTEXT_SECTIONS.map((s) => [s, (bySection[s] ?? []).length - kept[s].length]));
+  return { rows: CONTEXT_SECTIONS.flatMap((s) => kept[s]), kept, held, bytes: total };
+}
+
 export const TOOLS = {
+  // ADR-0034. A lens: it owns no rows and joins notes, posts, saves, links and
+  // threads; each section carries its own class and tier, so the answer as a
+  // whole is never the owner's view.
+  context_for: {
+    class: "lens", domain: "*", kind: "mixed",
+    reads: ["t1_notes", "t2_atom", "t1_post", "t0_raindrop", "t1_link", "t2_link", "t1_open_thread"],
+    description:
+      "USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. It is for ASSOCIATING, not concluding: use it to point out connections ('this connects to your note X', 'this cuts against Y', 'this touches your open question Z') and at most offer a short pitch of an association worth exploring. Do NOT write a synthesis or conclusion for them — the thinking is theirs. One call returns what associating needs, each section labelled with whose words it holds: `notes` (their notes and published posts, verbatim — quote as theirs), `others` (saves: other people's words, never quote as the owner's; only `owner_note` is theirs), `tensions` (rows from their own record that might cut against the idea, with the cue that fired — you judge whether they disagree), `linked` (notes connected to the top hit by links they made, or one machine suggestion, labelled) and `threads` (their open questions on it). Each row appears once; `ref` points back at it. depth 'quick' (default) is small and covers their own record only. depth 'full' is for a longer dig: bigger budgets and two-hop links — and in full mode ALSO search the web for outside views and label them as from the web, not their record. Pass `seed` (a notion_id) to start the links from a specific note. EMPTY SECTIONS DO NOT MEAN NOBODY DISAGREES: the record holds almost no outside views. For the whole text of one note, follow up with notes_on(full:true). Read-only: it stores nothing.",
+    schema: {
+      type: "object",
+      properties: {
+        idea: { type: "string", description: "The idea, question or keywords, in a sentence or a pasted quote." },
+        depth: { type: "string", description: "quick (default: ordinary answers, own record only) | full (a longer dig; also search the web for outside views)" },
+        seed: { type: "string", description: "Optional notion_id of a note to start the linked section from." },
+      },
+      required: ["idea"],
+    },
+    async run(env, { idea, depth, seed }, ctx) {
+      const mode = String(depth ?? "").trim().toLowerCase() === "full" ? "full" : "quick";
+      const B = CONTEXT_DEPTHS[mode];
+      const words = contentWords(idea);
+      const has = async (t) => (await q(env,
+        "SELECT name FROM sqlite_master WHERE type='table' AND name = ?", t)).length > 0;
+      const list = (xs) => xs.map(() => "?").join(",");
+      const nid = (x) => String(x ?? "").replace(/-/g, "").toLowerCase();
+      const available = Object.fromEntries(CONTEXT_SECTIONS.map((s) => [s, true]));
+      const bySection = Object.fromEntries(CONTEXT_SECTIONS.map((s) => [s, []]));
+      const scope = {};
+
+      // ── one retrieval pool, shared by notes and tensions ──
+      const hits = (await search(env, idea, { k: CONTEXT_POOL })) ?? [];
+      const atomIds = [...new Set(hits.filter((h) => h.kind === "atom").map((h) => h.id))];
+      const atoms = new Map();
+      if (atomIds.length && await has("t2_atom")) {
+        for (const r of await q(env,
+          `SELECT id, text, origin_ref FROM t2_atom WHERE id IN (${list(atomIds)})`, ...atomIds)) atoms.set(r.id, r);
+      }
+      const refs = [...new Set([
+        ...hits.filter((h) => h.kind === "note").map((h) => h.ref),
+        ...[...atoms.values()].map((a) => a.origin_ref),
+      ].filter(Boolean))];
+      const notes = new Map();
+      if (refs.length) {
+        for (const r of await q(env,
+          `SELECT origin_ref, title, substr(COALESCE(created, ''), 1, 10) AS created, notion_id, link, body
+           FROM t1_notes WHERE origin_ref IN (${list(refs)})`, ...refs)) notes.set(r.origin_ref, r);
+      }
+      const slugs = [...new Set(hits.filter((h) => h.kind === "post").map((h) => h.ref).filter(Boolean))];
+      const postRows = new Map();
+      if (slugs.length && await has("t1_post")) {
+        for (const r of await q(env,
+          `SELECT slug, title, url, substr(COALESCE(published, ''), 1, 10) AS published, body
+           FROM t1_post WHERE slug IN (${list(slugs)})`, ...slugs)) postRows.set(r.slug, r);
+      }
+
+      // Group hits by source: a span and its note are one note; its best span
+      // is the excerpt, because that is the passage that matched.
+      const sources = new Map();
+      const candidates = [];
+      for (const h of hits) {
+        let key, src, text;
+        if (h.kind === "atom") {
+          const a = atoms.get(h.id);
+          const n = a && notes.get(a.origin_ref);
+          if (!a) continue;
+          key = `note:${a.origin_ref}`; text = a.text;
+          src = { kind: "draft", title: n?.title ?? h.label, date: n?.created || null,
+                  notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null, body: n?.body ?? a.text };
+          candidates.push({ key, kind: "span", text, date: src.date, similarity: h.score, title: src.title });
+        } else if (h.kind === "note") {
+          const n = notes.get(h.ref);
+          if (!n) continue;
+          key = `note:${h.ref}`; text = null;
+          src = { kind: "draft", title: n.title, date: n.created || null, notion_id: n.notion_id || null,
+                  link: n.link || null, body: n.body };
+          candidates.push({ key, kind: "note", text: n.body, date: src.date, similarity: h.score, title: n.title });
+        } else if (h.kind === "post") {
+          const p = postRows.get(h.ref);
+          if (!p) continue;
+          key = `post:${h.ref}`; text = null;
+          src = { kind: "published", title: p.title, date: p.published || null,
+                  url: p.url || postUrl(env, h.ref).url || null, body: p.body };
+          candidates.push({ key, kind: "post", text: p.body, date: src.date, similarity: h.score, title: p.title });
+        } else continue;
+        const had = sources.get(key);
+        if (!had) sources.set(key, { ...src, key, score: h.score, span: text, spanScore: text ? h.score : -1 });
+        else {
+          had.score = Math.max(had.score, h.score);
+          if (text && h.score > had.spanScore) { had.span = text; had.spanScore = h.score; }
+        }
+      }
+      const ranked = [...sources.values()].sort((a, b) => b.score - a.score);
+      if (seed) {
+        // A seed note leads, whether or not the search found it.
+        const sn = nid(seed);
+        const i = ranked.findIndex((s) => nid(s.notion_id) === sn);
+        if (i > 0) ranked.unshift(...ranked.splice(i, 1));
+      }
+      const shown = new Map();   // key -> short ref, for every row shown
+      const shownNid = new Map(); // normalised notion_id -> short ref
+      const clip = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + "…" : s);
+      for (const s of ranked.slice(0, B.notes)) {
+        const ref = `N${shown.size + 1}`;
+        shown.set(s.key, ref);
+        if (s.notion_id) shownNid.set(nid(s.notion_id), ref);
+        bySection.notes.push({
+          section: "notes", ref, kind: s.kind, title: s.title || null, date: s.date,
+          excerpt: s.span ? clip(s.span.trim(), B.excerpt) : bestPassage(s.body, words, B.excerpt),
+          ...(s.notion_id ? { notion_id: s.notion_id } : {}),
+          ...(s.link ? { link: s.link } : {}),
+          ...(s.url ? { url: s.url } : {}),
+          similarity: s.score,
+        });
+      }
+      scope.notes = `${sources.size} notes and posts near the idea; the closest ${Math.min(B.notes, ranked.length)} offered`;
+      const excerptOf = new Map(bySection.notes.map((r) => [r.ref, r.excerpt]));
+
+      // ── others' views: the saves index, never mixed into the owner's words ──
+      if (await has("t0_raindrop")) {
+        const COLS = `id, title, url, platform, nullif(by,'') AS by, nullif(note,'') AS owner_note,
+                      substr(COALESCE(nullif(post_text,''), nullif(excerpt,''), ''), 1, ${Math.min(B.excerpt, 600)}) AS text,
+                      substr(created,1,10) AS saved`;
+        const sv = await search(env, idea, { k: CONTEXT_SAVES_POOL, index: "saves", prefix: SAVES_QUERY_PREFIX });
+        let rows = [];
+        let total = 0;
+        if (sv?.length) {
+          const score = new Map(sv.map((h) => [h.id, h.score]));
+          const close = sv.filter((h) => h.score >= SAVES_WEAK_BELOW).map((h) => h.id);
+          total = close.length;
+          if (close.length) {
+            rows = (await q(env, `SELECT ${COLS} FROM t0_raindrop WHERE id IN (${list(close)})`, ...close))
+              .map((r) => ({ ...r, score: score.get(r.id) }))
+              .sort((a, b) => b.score - a.score);
+          }
+          scope.others = `${total} saves sit close to the idea (similarity ≥ ${SAVES_WEAK_BELOW}); the closest ${Math.min(B.others, total)} offered`;
+        } else {
+          // No saves index here: words only, and said to be words only.
+          const ws = [...words].slice(0, 4);
+          if (ws.length) {
+            const likes = ws.map((w) => likeOf(w));
+            rows = await q(env,
+              `SELECT ${COLS} FROM t0_raindrop
+               WHERE ${likes.map(() => "(lower(title) LIKE ? OR lower(COALESCE(note,'')) LIKE ? OR lower(COALESCE(post_text,'')) LIKE ?)").join(" OR ")}
+               ORDER BY created DESC, id LIMIT ?`, ...likes.flatMap((l) => [l, l, l]), B.others + 1);
+          }
+          total = rows.length;
+          scope.others = "the saves index is not published here: matched by words only, newest first";
+        }
+        bySection.others = rows.slice(0, B.others).map(({ id: _id, score, ...r }) => ({
+          section: "others", ...r, text_class: "others_words",
+          ...(r.owner_note ? { owner_note_class: "authored" } : {}),
+          ...(score != null ? { similarity: score } : {}),
+        }));
+      } else {
+        available.others = false;
+      }
+
+      // ── tensions: `against`'s ranker over the same pool ──
+      const posts = candidates.filter((c) => c.kind === "post")
+        .map((c) => ({ key: c.key, title: c.title, date: c.date })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+      const tense = rankAgainst(candidates, idea, { posts });
+      bySection.tensions = tense.slice(0, B.tensions).map((r) => {
+        const ref = shown.get(r.key);
+        const src = sources.get(r.key);
+        // A row shown above is referred to, not repeated; its cue sentence is
+        // kept only when the excerpt above does not already hold it.
+        const seen = ref && excerptOf.get(ref)?.includes(String(r.excerpt).replace(/^…|…$/g, "").trim());
+        return {
+          section: "tensions",
+          ...(ref ? { ref } : { title: src?.title || r.title || null, date: r.date,
+            ...(src?.notion_id ? { notion_id: src.notion_id } : {}), ...(src?.url ? { url: src.url } : {}) }),
+          ...(seen ? {} : { excerpt: r.excerpt, excerpt_class: "authored" }),
+          why: r.why,
+        };
+      });
+      scope.tensions = `${tense.length} of the ${candidates.length} retrieved rows carry a revision, correction, question or contrast cue`;
+
+      // ── linked: neighbors, seeded from `seed` or the top note ──
+      const start = seed || ranked.find((s) => s.notion_id)?.notion_id || null;
+      if (!(await has("t1_link")) && !(await has("t2_link"))) {
+        available.linked = false;
+      } else if (start) {
+        const types = B.suggested ? "relation,wikilink,mention,supersedes,accepted,similar"
+                                  : "relation,wikilink,mention,supersedes,accepted";
+        const nb = await TOOLS.neighbors.run(env, { id: start, hops: B.hops, edge_types: types },
+                                             { exposure: ctx?.exposure, limit: B.linked * 3 });
+        const startRef = shownNid.get(nid(start));
+        bySection.linked = (nb.rows ?? []).filter((n) => !shownNid.has(nid(n.id)) || shownNid.get(nid(n.id)) !== startRef)
+          .slice(0, B.linked).map((n) => {
+            const ref = shownNid.get(nid(n.id));
+            return {
+              section: "linked", ...(ref ? { ref } : { id: n.id, kind: n.kind, label: n.label }),
+              hops: n.hops, ...(n.suggested ? { suggested: true } : {}),
+              why: n.path.map((p) => p.why).join(" → "),
+            };
+          });
+        scope.linked = `${(nb.rows ?? []).length} nodes within ${B.hops} hop${B.hops > 1 ? "s" : ""} of ${startRef ?? start}${B.suggested ? ", at most one suggested edge per path" : ", links the owner made only"}`;
+      } else {
+        scope.linked = "no note with a Notion id to start from";
+      }
+
+      // ── threads: open questions sharing words with the idea ──
+      if (await has("t1_open_thread")) {
+        const open = await q(env,
+          `SELECT question, substr(COALESCE(created,''),1,10) AS created FROM t1_open_thread
+           WHERE state IS NULL OR lower(state) NOT IN ('closed','done','dismissed')
+           ORDER BY created DESC, id LIMIT 400`);
+        const matched = open.map((r) => ({ ...r, n: overlap(words, r.question) }))
+          .filter((r) => r.n > 0).sort((a, b) => b.n - a.n || (b.created ?? "").localeCompare(a.created ?? ""));
+        bySection.threads = matched.slice(0, B.threads).map(({ n: _n, ...r }) => ({ section: "threads", ...r }));
+        scope.threads = `${matched.length} of ${open.length} open questions share a word with the idea`;
+      } else {
+        available.threads = false;
+      }
+
+      // ── one budget for everything ──
+      const envelope = (fit) => ({
+        idea, depth: mode,
+        sections: Object.fromEntries(CONTEXT_SECTIONS.map((s) => {
+          const n = fit ? fit.kept[s].length : 0;
+          const held = fit ? fit.held[s] : 0;
+          return [s, {
+            ...CONTEXT_LABELS[s], available: available[s], returned: n,
+            ...(scope[s] ? { scope: scope[s] } : {}),
+            ...(held > 0 ? { held_back: held } : {}),
+            ...(available[s] && fit && n === 0 ? { note: CONTEXT_EMPTY[s] } : {}),
+            ...(!available[s] ? { note: "this zone is held on this instance — not the same as nothing found" } : {}),
+          }];
+        })),
+        note: "Empty sections do not mean nobody disagrees: this record holds almost no outside views."
+          + (mode === "full"
+            ? " Full mode: also search the web for outside views, and label them as from the web, not their record."
+            : " For a deeper dig, call again with depth 'full'.")
+          + " For one note whole, use notes_on(full:true).",
+      });
+      const room = Math.max(1000, B.bytes - JSON.stringify(envelope(null)).length - 400);
+      const fit = fitSections(bySection, room, pageSize(ctx));
+      const held = Object.values(fit.held).reduce((a, b) => a + b, 0);
+      return {
+        rows: fit.rows,
+        returned_count: fit.rows.length,
+        has_more: held > 0,
+        ...envelope(fit),
+      };
+    },
+  },
+
+  // ADR-0033. The ranking and `why` are machine-computed, so the tool is
+  // derived (T2); every excerpt is the owner's verbatim words and says so.
   // ADR-0033. The ranking and `why` are machine-computed, so the tool is
   // derived (T2); every excerpt is the owner's verbatim words and says so.
   against: {
@@ -863,7 +1210,7 @@ export const TOOLS = {
     class: "derived", domain: "mind", kind: "vector",
     reads: ["t2_atom", "t1_notes", "t1_post"],
     description:
-      "What has the owner written that bears on a topic? Searches their notes and the verbatim spans lifted from them, by meaning. Use this first when you want to know their thinking on something. A note or span carries `notion_id`, the Notion page it lives on: open it with the Notion tool's fetch, or link it as https://www.notion.so/<notion_id>. Not for consumption questions: what they listened to, watched, read, rated, saved or own lives in the culture tools (`ratings`, `albums`, `around_the_time`, `saves`, `collection`, `places`), and notes only hold what they wrote about it.",
+      "What has the owner written that bears on a topic? Searches their notes and the verbatim spans lifted from them, by meaning. For an idea or their thinking, call `context_for` first — it includes this search plus saves, tensions, links and open threads; use this for a plain search by meaning. A note or span carries `notion_id`, the Notion page it lives on: open it with the Notion tool's fetch, or link it as https://www.notion.so/<notion_id>. Not for consumption questions: what they listened to, watched, read, rated, saved or own lives in the culture tools (`ratings`, `albums`, `around_the_time`, `saves`, `collection`, `places`), and notes only hold what they wrote about it.",
     schema: {
       type: "object",
       properties: { topic: { type: "string", description: "A topic, question, or phrase." } },

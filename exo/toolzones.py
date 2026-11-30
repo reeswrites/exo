@@ -87,6 +87,13 @@ TOOL_ZONES: dict[str, Reads] = {
     "against": Reads(any_of=(("t2_atom", "t2_atom_vec"),
                              ("t1_notes", "t2_note_vec"),
                              ("t1_post", "t2_post_vec"))),
+    # ADR-0034. A lens over the mind: notes and their index are the one thing it
+    # cannot answer without; every other section switches off with its zone
+    # (`available: false`) and the rest still answer.
+    "context_for": Reads(required=("t1_notes", "t2_note_vec"),
+                         enriches=("t2_atom", "t2_atom_vec", "t1_post", "t2_post_vec",
+                                   "t0_raindrop", "t2_save_vec", "t1_link", "t2_link",
+                                   "t1_open_thread")),
     # Both required: the lookup is semantic (ADR-0007 — there is no id to ask
     # by), so the index is the only way in, and the body is the whole answer.
     "notes_on": Reads(required=("t1_notes", "t2_note_vec")),
@@ -229,6 +236,7 @@ TOOL_DOMAINS: dict[str, str] = {
     "saves": "*",
     "taste_summary": "*",
     "neighbors": "*",
+    "context_for": "*",
 }
 
 

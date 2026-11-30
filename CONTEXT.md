@@ -123,6 +123,15 @@ actually disagrees is the calling agent's judgement, never the surface's
 (ADR-0033). The record holds almost no outside views, so no pushback found is
 not the same as none existing.
 
+### association context
+What `context_for` returns for an idea: the owner's notes, others' views from
+saves, tensions, linked notes and open threads, in one call, each section
+labelled with its class and tier and each row shown once (ADR-0034). It is
+material for *associating* — "this connects to X, this cuts against Y" — and
+never a conclusion: the agent points out connections and may pitch one; the
+owner does the thinking. `quick` stays in the record; `full` tells the caller
+to search the web for outside views as well.
+
 ### landing
 The directory a source's notes land in, `notes/raw/<source>/`, one per source.
 Its own, because publication matches a note's path zone by longest declared
