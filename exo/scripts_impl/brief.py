@@ -415,7 +415,8 @@ def build(served_counts: dict[str, int] | None = None,
     A("Ask by meaning, not by table. Each tool's own description says more. Available:")
     A(f"- **{config.OWNER_POSSESSIVE} notes** — {counts.get('t1_notes', 0):,} of them plus "
       f"{counts.get('t2_atom', 0):,} quotable spans; `whats_relevant` searches both by "
-      "idea, `notes_on` maps what exists on a topic")
+      "idea, `notes_on` maps what exists on a topic, `against` finds what in them "
+      "might cut against a claim — call it before endorsing one; empty is not agreement")
     # Beer rows are check-ins, not beers: 1,952 visits across 1,935 distinct
     # beers. Films are one row per film now that the merge keys on title+year
     # (it keyed on the permalink, and Letterboxd issues a different one per

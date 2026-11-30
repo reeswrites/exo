@@ -82,6 +82,11 @@ TOOL_ZONES: dict[str, Reads] = {
     "whats_relevant": Reads(any_of=(("t2_atom", "t2_atom_vec"),
                                     ("t1_notes", "t2_note_vec"),
                                     ("t1_post", "t2_post_vec"))),
+    # The same three corpora, re-ranked for pushback (ADR-0033); it stores
+    # nothing of its own, so it lives and dies exactly as whats_relevant does.
+    "against": Reads(any_of=(("t2_atom", "t2_atom_vec"),
+                             ("t1_notes", "t2_note_vec"),
+                             ("t1_post", "t2_post_vec"))),
     # Both required: the lookup is semantic (ADR-0007 — there is no id to ask
     # by), so the index is the only way in, and the body is the whole answer.
     "notes_on": Reads(required=("t1_notes", "t2_note_vec")),
@@ -187,6 +192,7 @@ TOOL_ZONES: dict[str, Reads] = {
 # the caller names.
 TOOL_DOMAINS: dict[str, str] = {
     "whats_relevant": "mind",
+    "against": "mind",
     "notes_on": "mind",
     "open_threads": "mind",
     "posts": "mind",
