@@ -11,9 +11,6 @@ A filtered copy of that record is published to a **read-only MCP server**, so
 whatever assistant is in front of you can use it as context — without that
 assistant's vendor coming to own the record.
 
-(In its author's own setup the whole personal system is called *Otto*, and Exo is
-its engine. Nothing in the code uses that name.)
-
 ```
 loaders ─────────▶   the record   ─────────▶   the surface
 what reaches it    what it holds          what it exposes
