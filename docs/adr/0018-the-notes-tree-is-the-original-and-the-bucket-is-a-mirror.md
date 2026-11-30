@@ -1,6 +1,6 @@
 # ADR-0018 — The notes tree is the original; the bucket is a mirror
 
-Status: accepted · 2026-08-20
+Status: accepted · 2026-08-20 · partly superseded by [ADR-0029](0029-the-original-can-live-upstream-and-the-record-is-an-index-of-it.md): where an upstream is declared the original (Notion, via the API), the record is an index of it
 
 ## Context
 

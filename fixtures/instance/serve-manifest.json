@@ -23,6 +23,7 @@
     "t0_meal_rating": "serve",
     "t0_chat_topic": "serve",
     "t0_attention_thread": "serve",
+    "t1_memory": "serve",
     "t0_chat": "serve",
     "t1_notes": "serve",
     "t1_open_thread": "serve",
@@ -85,6 +86,10 @@
     "raw/chat-promoted": "Verbatim spans promoted out of a conversation. Held until deliberately widened.",
     "raw/daily": "Freeform per-day capture; the same character as the held Journaling folder.",
     "refined/shared": "Essays that also exist on the blog, so serving them exposes nothing new."
+  },
+  "memories": {
+    "_doc": "Subjects whose Confirmed memories still never leave, named and matched whole, not pattern-matched (ADR-0009). A second lock: what must never leave should not be in the database at all.",
+    "hold_subjects": []
   },
   "chat_topics": {
     "_doc": "t0_chat_topic and t0_chat are windowed together, and titles named here never leave.",

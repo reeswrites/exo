@@ -98,9 +98,14 @@ _YIELD_ORDER: tuple[tuple[str, str, str], ...] = (
     ("verdicts", "verbatim verdicts", "`verdicts`"),
     ("building", "what is being built", "`projects`"),
     ("questions", "open questions", "`open_threads`"),
+    ("memories", "standing memories", "`memories`"),
     ("recent", "recently added", "your tool list"),
     ("rhythm", "rhythm", "`consumption`"),
 )
+
+# How many confirmed memories the brief previews. A dozen one-liners is ~1.5KB;
+# the rest are a call away.
+MEMORY_LINES = 12
 
 # Printed when the protected parts alone overrun and the index itself has to
 # be sliced. tests/test_brief.py asserts it never appears in a built brief.
@@ -237,6 +242,42 @@ def build(served_counts: dict[str, int] | None = None,
                   "A standing dislike, not an allergy — but treat it as settled.")
             else:
                 A(f"- **{key}**: {parsed}")
+        A("")
+
+    # ── standing memories ─────────────────────────────────────────────────────
+    # Facts, preferences and decisions the owner confirmed row by row in a
+    # Notion database (ADR-0030). Only Confirmed rows reach the projection at
+    # all; superseded ones are excluded here as well, because a brief is what
+    # is true NOW and history is one `memories` call away. Capped and compact:
+    # this is a preview of the tool, not the database.
+    #
+    # Ordered by when the row was synced, newest first, then by its text — a
+    # measured fact, never a judgement about which memory matters (ADR-0013
+    # §1), and the text tiebreak keeps two publishes of one projection
+    # byte-identical.
+    mems = _q(con, f"""
+        SELECT memory, subject, type FROM {P('t1_memory')}
+        WHERE status = 'Confirmed' AND NOT COALESCE(superseded, false)
+        ORDER BY COALESCE(nullif(synced_at, ''), created) DESC NULLS LAST, memory
+        LIMIT {MEMORY_LINES}
+    """)
+    if mems:
+        total = _one(con, f"""SELECT count(*) FROM {P('t1_memory')}
+                              WHERE status = 'Confirmed' AND NOT COALESCE(superseded, false)""")
+        section("memories")
+        A("## Standing memories")
+        # The one section the header's "nothing here is written about" does not
+        # cover on its face, so it says what it is: lines about the owner that
+        # the owner confirmed, which is authorship (ADR-0030) but not quotation.
+        A(f"The one exception to \"nothing here is written about\": lines about {config.OWNER} that "
+          f"{config.OWNER} confirmed, one by one, in {config.OWNER_POSSESSIVE} memories "
+          "database. Confirming is authorship; the wording may have been drafted for "
+          f"{config.OWNER_POSSESSIVE} approval, so these are listed, not quoted"
+          + (f". Newest {len(mems)} of {total:,} — `memories` for the rest." if total > len(mems)
+             else "."))
+        for memory, subject, kind in mems:
+            about = " · ".join(x for x in (subject, kind) if x)
+            A(f"- {_clip(memory, 150)}" + (f" ({_clip(about, 40)})" if about else ""))
         A("")
 
     # ── what the owner is circling now ────────────────────────────────────────
@@ -421,6 +462,13 @@ def build(served_counts: dict[str, int] | None = None,
       f"verbatim — {config.OWNER_POSSESSIVE} sentences, not a summary")
     A(f"- **open threads** — {counts.get('t1_open_thread', 0):,} questions raised and "
       "not closed (`open_threads`)")
+    # Confirmed rows only ever reach the projection (ADR-0030), so the count is
+    # the standing set plus whatever superseded history was confirmed first.
+    mem_n = counts.get("t1_memory", 0)
+    if mem_n:
+        A(f"- **standing memories** — {mem_n:,} facts, preferences and decisions "
+          f"{config.OWNER} confirmed, by subject, type or words, each with its source "
+          "link (`memories`). Read-only: a new memory is saved in Notion, not here.")
     # The blog is the only pile here that is already public, and the only one
     # where the right answer is a LINK rather than a quote. Say so explicitly:
     # an assistant that treats it like the notes will paraphrase a finished

@@ -284,6 +284,12 @@ def sync(*, full: bool = False, bodies: bool = True) -> dict:
                            f"than {MAX_DROP:.0%} gone in one listing; refusing to write")
 
     skip = _ids("EXO_NOTION_WRITING_SKIP", "skip_databases")
+    # The memories database is its own zone (ADR-0030) and its rows are one
+    # line of properties each. Never read for bodies here, so a memory with a
+    # paragraph under it cannot arrive a second time as a note.
+    from .fetch_memories import database_id as _memories
+    if _memories():
+        skip.add(_memories())
     decided = decisions()
     out: dict[str, dict] = {}
     fetched = reused = skipped_rows = 0

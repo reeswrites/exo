@@ -72,6 +72,13 @@ files  = "~/writing"
 # set it once, like owner.voice.
 about_me_folders = ["Journal"]
 
+# [memories]
+# Standing memories (ADR-0030): a Notion database, one fact, preference or
+# decision per row, that you confirm row by row. `exo fetch-memories` reads it
+# into t1_memory; only rows whose Status is Confirmed are ever published.
+# The DATABASE id (the one in its URL), not a collection:// data-source id.
+# database = ""
+
 [projects]
 # The workshop (ADR-0011): your own repos, as a source.
 root      = "~/code"

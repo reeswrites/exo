@@ -158,6 +158,9 @@ uv run exo fetch-raindrop       # every bookmark, with notes and excerpts (RAIND
 uv run exo fetch-attention-threads  # threads of thinking, from a Notion database
                                 #   (NOTION_TOKEN, READING_LOG_DATABASE_ID);
                                 #   Goodreads-seeded rows keep their ids
+uv run exo fetch-memories       # standing memories, one confirmed line per row,
+                                #   from a Notion database (ADR-0030;
+                                #   EXO_MEMORIES_DATABASE or [memories] database)
 uv run exo fetch-trakt          # TV + anime watches (TRAKT_CLIENT_ID; a secret
                                 #   only for legacy apps; tokens in
                                 #   secrets/trakt-tokens.json)
