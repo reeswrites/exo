@@ -174,7 +174,24 @@ def shape(page: dict, index: dict) -> dict:
         # Set on Chat digests rows: the claude.ai chat the digest was written
         # from. Served as the note's `link`, so a hit leads back to the chat.
         "chat_url": api._prop_text(_prop(page, "Chat URL")).strip(),
+        # Every relation property, by name -> related page ids. These are links
+        # the owner made (ADR-0032): `loaders.links` turns the ones that land
+        # on another node of the record into t1_link edges. Metadata, so it is
+        # recomputed every run without reading a body.
+        "relations": relations(page),
     }
+
+
+def relations(page: dict) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    for name, prop in (page.get("properties") or {}).items():
+        if prop.get("type") != "relation":
+            continue
+        ids = sorted({api._norm_id(r.get("id", "")) for r in prop.get("relation") or []
+                      if r.get("id")})
+        if ids:
+            out[name] = ids
+    return out
 
 
 # ─────────────────────────────── authorship ───────────────────────────────

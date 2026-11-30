@@ -549,6 +549,10 @@ def run() -> None:
                      # confirms row by row (ADR-0030); Status sets the envelope
                      ("memory", lambda: __import__(
                          "exo.loaders.memories", fromlist=["load"]).load()),
+                     # the links the owner made between notes and memories
+                     # (ADR-0032). After both, because it reads what they wrote.
+                     ("link", lambda: __import__(
+                         "exo.loaders.links", fromlist=["load"]).load()),
                      # the owner's repos, from the snapshot `wh scan-projects` writes
                      ("project", _proj("repos")), ("project_commit", _proj("commits")),
                      ("project_doc", _proj("docs")), ("project_open", _proj("open_work"))):
@@ -562,7 +566,7 @@ def run() -> None:
 
     # Zones no core loader writes at all — an instance's own T1 material.
     core = {"notes", "verdicts", "visits", "film_review", "collection", "recipe",
-            "open_thread", "post", "draft", "procedure", "item", "item_event", "memory",
+            "open_thread", "post", "draft", "procedure", "item", "item_event", "memory", "link",
             "project", "project_commit", "project_doc", "project_open"}
     for name, contributors in sorted(plugins.t1_loaders().items()):
         if name in core:

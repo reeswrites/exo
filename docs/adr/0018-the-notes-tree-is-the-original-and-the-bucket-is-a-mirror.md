@@ -14,9 +14,9 @@ that question has to be asked **per source** rather than answered for the tree:
 
 | source | is there an upstream to re-read? |
 |---|---|
-| `apple` | Not in practice. The database is on one machine, it is decoded once, and nobody re-decodes a NoteStore for a note they deleted last year. |
+| `apple` | Not in practice. The database is on one machine, it is decoded once, and nobody re-decodes a NoteStore for a note they deleted last year. *(2026-11-30: an instance whose writing moved to Notion retires this as a live source; what it landed stays landed and stays the original.)* |
 | `files` | Whatever directory was pointed at — until it is the one that was lost, which is usually why it was imported. |
-| `notion`, API | Yes, live, while the account exists. |
+| `notion`, API | Yes, live, while the account exists. *(2026-11-30, ADR-0029: where the owner declares it the original, nothing is landed at all — the record is an index of the pages, and Notion is where they are restored from.)* |
 | `notion`, export | No. The zip is a moment, and it was produced by a human clicking Export. |
 
 So a landed note is somewhere on a line between a mirror and an original, and

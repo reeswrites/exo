@@ -24,6 +24,8 @@
     "t0_chat_topic": "serve",
     "t0_attention_thread": "serve",
     "t1_memory": "serve",
+    "t1_link": "serve",
+    "t2_link": "serve",
     "t0_chat": "serve",
     "t1_notes": "serve",
     "t1_open_thread": "serve",

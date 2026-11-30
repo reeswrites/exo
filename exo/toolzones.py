@@ -168,6 +168,9 @@ TOOL_ZONES: dict[str, Reads] = {
     # has never seen it and nothing upstream is going to write that file. Either
     # zone alone still answers something, so neither is required.
     "taste_summary": Reads(any_of=(("t0_taste_derived",), ("t0_beer",))),
+    # The graph (ADR-0032). The owner's links are the answer; suggestions are
+    # one optional hop on top of them, so holding t2_link narrows, never removes.
+    "neighbors": Reads(required=("t1_link",), enriches=("t2_link",)),
 }
 
 
@@ -219,6 +222,7 @@ TOOL_DOMAINS: dict[str, str] = {
     "facets": "*",
     "saves": "*",
     "taste_summary": "*",
+    "neighbors": "*",
 }
 
 

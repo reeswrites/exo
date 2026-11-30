@@ -43,7 +43,7 @@ _EVERYTHING = {z: 12_345_678 for z in (
     "t1_project_commit", "t1_project_doc", "t1_visits", "t1_item",
     "t1_item_event", "t1_draft", "t1_recipe", "t0_chat_topic", "t0_raindrop",
     "t0_event", "t0_release", "t0_film_offer", "t0_criticism", "t1_taste",
-    "t0_taste_derived", "t1_memory",
+    "t0_taste_derived", "t1_memory", "t1_link",
 )}
 
 # The tools the index names on an instance with every entry on. The worker test
@@ -57,7 +57,7 @@ _ENGINE_TOOLS = (
     "projects", "project_activity", "project_docs", "project_open", "places",
     "agenda", "history", "drafts", "recipes", "medium", "backlog",
     "around_the_time", "collection", "recent_topics", "thread", "saves", "events", "releases",
-    "streaming", "criticism", "taste_profile", "taste_summary",
+    "streaming", "criticism", "taste_profile", "taste_summary", "neighbors",
 )
 
 

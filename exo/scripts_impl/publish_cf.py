@@ -64,6 +64,10 @@ _TYPE_MAP = {
 # Indexes matching how the fixed tool set actually queries.
 _INDEXES = {
     "t1_notes": ["origin_ref", "folder"],
+    # `neighbors` walks the graph one frontier at a time with `src IN (…)` and
+    # `dst IN (…)`, so both ends are lookups (ADR-0032). Small tables.
+    "t1_link": ["src", "dst"],
+    "t2_link": ["src", "dst"],
     "t2_atom": ["origin_ref"],
     # No index, deliberately. Seven query sites read t0_music and not one can
     # do a LOOKUP through an index on `artist`: `music` wraps it in lower() and

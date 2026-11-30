@@ -336,6 +336,12 @@ def run_all() -> None:
         print(f"  t2/save_vec   {len(svecs):>7,} rows  (bge-small 384d · raindrop saves · cache)")
     else:
         print("  t2/save_vec   skipped — no t0_raindrop with note/post_text/excerpt in this run")
+    # Suggested links (ADR-0032): similarity edges between notes and confirmed
+    # memories, from T1 text through the wall, never from t2_note_vec.
+    from .loaders import links as _links
+    sug = _links.suggest(read_source, embed.embed_texts) if _ready("t1_notes", "body") else []
+    io.write_zone("t2", "link", sug)
+    print(f"  t2/link       {len(sug):>7,} rows  (suggested · similarity · never grounds)")
     aff = affinity() if _ready("t0_music", "artist") and _ready("t1_notes", "body") else []
     io.write_zone("t2", "affinity", aff)
     print(f"  t2/affinity   {len(aff):>7,} rows  (cross-zone example)")
