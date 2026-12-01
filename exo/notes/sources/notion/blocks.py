@@ -195,3 +195,51 @@ def render(blocks: list, depth: int = 0, counters: dict | None = None,
                 prev_kind = ""
 
     return "\n".join(lines).strip("\n"), skipped
+
+
+# ─────────────────────────────── the outline ───────────────────────────────
+# `render` flattens the tree into one markdown body, and a body cannot say who
+# wrote which part of it: a quote block's "> " survives on its first line only,
+# its children become indented lines, and the block ids are gone. `outline`
+# keeps what authorship needs (ADR-0036): each block's id, its type, its plain
+# text and its children, in order. It is stored in the cache BESIDE the body,
+# never instead of it, so a page's body is byte-for-byte what it was.
+
+# Types that are only layout: a label inside a column is still a label, and
+# the column itself says nothing about who wrote what.
+LAYOUT = {"column_list", "column", "synced_block"}
+
+
+def plain(block: dict) -> str:
+    """A block's own words, without markdown and without its children."""
+    kind = block.get("type", "")
+    payload = block.get(kind) or {}
+    if kind == "table_row":
+        return " | ".join("".join(s.get("plain_text", "") for s in cell or [])
+                          for cell in payload.get("cells") or [])
+    if kind == "equation":
+        return payload.get("expression", "") or ""
+    if kind in ("bookmark", "embed", "link_preview"):
+        cap = "".join(s.get("plain_text", "") for s in payload.get("caption") or [])
+        return cap or payload.get("url", "") or ""
+    spans = payload.get("rich_text") or payload.get("caption") or []
+    return "".join(s.get("plain_text", "") for s in spans if isinstance(s, dict))
+
+
+def outline(blocks: list) -> list[dict]:
+    """[{id, type, text, children?}] for the tree `render` was given.
+
+    Pages of their own (`child_page`, `child_database`) are left out exactly as
+    `render` leaves them out: their words belong to that page."""
+    out: list[dict] = []
+    for block in blocks or []:
+        kind = block.get("type", "")
+        if kind in _ELSEWHERE:
+            continue
+        node = {"id": (block.get("id") or "").replace("-", ""), "type": kind,
+                "text": plain(block)}
+        kids = outline(block.get("_children") or [])
+        if kids:
+            node["children"] = kids
+        out.append(node)
+    return out

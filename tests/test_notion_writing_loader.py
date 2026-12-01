@@ -116,13 +116,17 @@ def test_private_short_and_ambiguous_pages_are_not_indexed():
     assert {r.origin_ref for r in out} == {"raw/import/a.md", "raw/import/b.md"}
 
 
-def test_ai_pages_are_machine_and_not_grounds_mixed_stay_human():
+def test_ai_pages_are_machine_and_not_grounds_and_unlabeled_mixed_is_not_writing():
     out = nw.overlay([], _cache(
         _page("p1", title="Draft", body="🤖 Drafted with Claude\n\n" + LONG, path="Home"),
         _page("p2", title="Week 12", body=LONG, path="Home/Research Log")))
     by = {r.payload["uuid"]: r for r in out}
     assert (by["p1"].author, by["p1"].grounds, by["p1"].payload["authorship"]) == ("machine", False, "ai")
-    assert (by["p2"].author, by["p2"].grounds, by["p2"].payload["authorship"]) == ("human", True, "mixed")
+    # ADR-0036: an unlabeled mixed page has no characters of his, so it is not
+    # writing at all. It is still stored, as one unknown span that never grounds.
+    assert "p2" not in by
+    [span] = nw.spans()
+    assert (span.payload["page_id"], span.payload["voice"], span.grounds) == ("p2", "unknown", False)
 
 
 def test_authorship_is_left_out_of_the_id():

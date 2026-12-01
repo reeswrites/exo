@@ -73,6 +73,17 @@ and remakes. Writes happen in Notion, never through Exo. A source with no live
 upstream — an Apple Notes archive, a folder of markdown — keeps its landed tree
 as the original.
 
+**A page can hold several voices** (ADR-0036). In Notion, a quote block whose
+first line is `[!<owner.voice>]`, `[!<owner.voice>-edited]`, `[!claude] model ·
+date · link` (or `[!ai]`) or `[!quote] source` labels that block and everything
+under it. A page with any label, and every page whose verdict is mixed, is cut
+into `t1_span` rows — one per block, each with its voice — and grounds only
+through the owner's spans; on a mixed or ai page an owner label counts only once
+its words are found verbatim in his chat turns or human pages. Unlabeled blocks
+take the page verdict: his on a human page, Claude's on an ai page, `unknown`
+(never his) on a mixed page. A page with no labels reads exactly as before.
+`t1_span` is held until you declare otherwise.
+
 **Standing memories are a zone of their own** (ADR-0030). One fact, preference
 or decision about you per row of a Notion database, with a Status you set:
 **Pending** rows are proposals (an assistant's memory import, a chat digest, an
@@ -299,6 +310,7 @@ ones:
 | [0032](docs/adr/0032-a-link-the-owner-made-is-not-a-link-a-machine-suggests.md) | a link the owner made is not a link a machine suggests |
 | [0033](docs/adr/0033-against-looks-for-pushback-and-the-agent-judges-it.md) | `against` looks for pushback in the record, and the agent judges it |
 | [0034](docs/adr/0034-context-for-joins-what-associating-needs-and-the-owner-thinks.md) | `context_for` joins what associating needs; the owner does the thinking |
+| [0036](docs/adr/0036-a-page-can-hold-several-voices-the-block-span-is-the-unit-of-authorship.md) | a page can hold several voices; the block span is the unit of authorship |
 
 ## Contributing
 

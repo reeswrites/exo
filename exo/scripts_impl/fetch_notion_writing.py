@@ -40,6 +40,11 @@ must not come back in his voice. Each page carries `authorship`:
               `authorship-review.json` for the owner to decide. Never silently
               promoted to `ai`: a wrong label hides his own words.
 
+That verdict is the page's DEFAULT. Each page also keeps `blocks`, its block
+outline (id, type, plain text, children), so labels on single blocks can
+override it (ADR-0036, `loaders/voice.py`). A page cached before `blocks`
+existed still loads: it reads as page-level authorship, as it always did.
+
 `created_by` / `last_edited_by` are recorded (person vs bot) because pages made
 through an internal integration token are attributed to the bot, while pages made
 through the hosted Notion connector are attributed to the person — so they
@@ -323,15 +328,22 @@ def sync(*, full: bool = False, bodies: bool = True) -> dict:
             entry["body_skipped"] = True
             skipped_rows += 1
         elif prev and prev.get("edited") and prev["edited"] == entry["edited"] \
-                and ("body" in prev or not bodies):
+                and ("body" in prev or not bodies) \
+                and not (bodies and _needs_blocks(prev)):
             if "body" in prev:
                 entry["body"] = prev["body"]
+            if "blocks" in prev:
+                entry["blocks"] = prev["blocks"]
             reused += 1
         elif bodies:
-            body, dropped = blockrender.render(api.fetch_blocks(page["id"]))
+            tree = api.fetch_blocks(page["id"])
+            body, dropped = blockrender.render(tree)
             for kind in dropped:
                 dropped_kinds[kind] = dropped_kinds.get(kind, 0) + 1
             entry["body"] = body
+            # Who wrote which block (ADR-0036). Beside the body, never instead
+            # of it: the body of every page stays exactly what it was.
+            entry["blocks"] = blockrender.outline(tree)
             fetched += 1
         if api._same_minute(entry["edited"]):
             entry["edited"] = ""       # force one re-read next run (ADR-0015 §7)
@@ -347,6 +359,20 @@ def sync(*, full: bool = False, bodies: bool = True) -> dict:
         print(f"  block types with no markdown spelling, dropped: {detail}")
     return {"synced_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "pages": out}
+
+
+# A voice label as `render` spells it: a quote line opening on `[!layer]`.
+_LABEL_LINE = re.compile(r"^\s*>\s*\[![^\]\s]+\]", re.MULTILINE)
+
+
+def _needs_blocks(prev: dict) -> bool:
+    """A page cached before block structure was kept, whose body shows a label.
+
+    Those are re-read once even though unchanged, so their labels count. Every
+    other old-shape page keeps its cached body: it carries no label to read,
+    and re-reading ~4,000 bodies to learn that would cost an hour of requests.
+    It gains its blocks the next time it is edited."""
+    return "blocks" not in prev and bool(_LABEL_LINE.search(prev.get("body") or ""))
 
 
 def _write_json(name: str, blob) -> Path:

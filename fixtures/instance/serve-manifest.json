@@ -49,6 +49,7 @@
     "t2_post_vec": "serve",
     "t2_save_vec": "serve",
     "t2_affinity": "serve",
+    "t1_span": "hold",
     "rows": "hold",
     "cache_embed": "hold",
     "cache_open_questions": "hold"
@@ -56,6 +57,7 @@
   "zone_notes": {
     "t0_anime": "The MyAnimeList half of television: episode totals, 1-10 scores and declared statuses. Deliberately overlaps t0_tv by title on some rows and not on others, so `watching` is exercised both when the join finds a Trakt date and when it falls back to the list entry's own.",
     "t0_chat": "Declared, but this fixture never runs `exo chatindex`, so the zone is not built and publish skips it with a message. Kept here on purpose: a declared-but-unbuilt zone is a state the engine has to survive, and the fixture should exercise it.",
+    "t1_span": "Block-level voices of labeled and mixed Notion pages (ADR-0036): every block of such a page with its voice, including Claude's words and blocks nobody has labeled yet. Held by default. Serving it publishes text that is not the owner's, so it waits for the tools that filter by voice.",
     "rows": "Cross-zone union — would bypass every per-zone decision in this file.",
     "cache_embed": "The content-addressed vector cache. Machine output about machine output; no reader.",
     "cache_open_questions": "A view over t1_open_thread under legacy column names. The canonical zone already serves; publishing both would ship the same questions twice.",

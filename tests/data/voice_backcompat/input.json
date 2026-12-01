@@ -1,0 +1,312 @@
+{
+ "cache": {
+  "pages": {
+   "h1": {
+    "page_id": "h1",
+    "title": "H1",
+    "body": "## On rebuilding\n\nAn engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. \n\n- first point about parquet files and views\n- second point about ids that hash content\n\n> A quote someone else wrote about the archive and its keeping, which I saved.\n\n- More detail\n\n    Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. \n\nIndexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. ",
+    "body_chars": 829,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000001",
+      "type": "heading_2",
+      "text": "On rebuilding"
+     },
+     {
+      "id": "00000000000000000000000000000002",
+      "type": "paragraph",
+      "text": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. "
+     },
+     {
+      "id": "00000000000000000000000000000003",
+      "type": "bulleted_list_item",
+      "text": "first point about parquet files and views"
+     },
+     {
+      "id": "00000000000000000000000000000004",
+      "type": "bulleted_list_item",
+      "text": "second point about ids that hash content"
+     },
+     {
+      "id": "00000000000000000000000000000005",
+      "type": "quote",
+      "text": "A quote someone else wrote about the archive and its keeping, which I saved."
+     },
+     {
+      "id": "00000000000000000000000000000007",
+      "type": "toggle",
+      "text": "More detail",
+      "children": [
+       {
+        "id": "00000000000000000000000000000006",
+        "type": "paragraph",
+        "text": "Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. "
+       }
+      ]
+     },
+     {
+      "id": "00000000000000000000000000000008",
+      "type": "paragraph",
+      "text": "Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. "
+     }
+    ],
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   },
+   "a1": {
+    "page_id": "a1",
+    "title": "A1",
+    "body": "Drafted with Claude\n\nHere is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. \n\n1. Step one of the plan, written as a model writes it.\n2. Step two, likewise written by a model.",
+    "body_chars": 394,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000009",
+      "type": "paragraph",
+      "text": "Drafted with Claude"
+     },
+     {
+      "id": "00000000000000000000000000000010",
+      "type": "paragraph",
+      "text": "Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. Here is a summary of the plan you described in detail. "
+     },
+     {
+      "id": "00000000000000000000000000000011",
+      "type": "numbered_list_item",
+      "text": "Step one of the plan, written as a model writes it."
+     },
+     {
+      "id": "00000000000000000000000000000012",
+      "type": "numbered_list_item",
+      "text": "Step two, likewise written by a model."
+     }
+    ],
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   },
+   "arch1": {
+    "page_id": "arch1",
+    "title": "Archive note",
+    "body": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. \n\nA second archive paragraph that was edited later in the workspace itself. A second archive paragraph that was edited later in the workspace itself. A second archive paragraph that was edited later in the workspace itself. ",
+    "body_chars": 397,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000013",
+      "type": "paragraph",
+      "text": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. "
+     },
+     {
+      "id": "00000000000000000000000000000014",
+      "type": "paragraph",
+      "text": "A second archive paragraph that was edited later in the workspace itself. A second archive paragraph that was edited later in the workspace itself. A second archive paragraph that was edited later in the workspace itself. "
+     }
+    ],
+    "created": "2024-03-01T10:00:00.000Z",
+    "folder": "Notes",
+    "path": "Home",
+    "database": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "created_by": {
+     "type": "bot",
+     "id": "bot"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": "x"
+   },
+   "u1": {
+    "page_id": "u1",
+    "title": "U1",
+    "body": "It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. \n\nWant me to draft the next section as well?",
+    "body_chars": 452,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000015",
+      "type": "paragraph",
+      "text": "It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. It is not just a store — it is a record — and that matters — a lot. "
+     },
+     {
+      "id": "00000000000000000000000000000016",
+      "type": "paragraph",
+      "text": "Want me to draft the next section as well?"
+     }
+    ],
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "bot",
+     "id": "bot"
+    },
+    "last_edited_by": {
+     "type": "bot",
+     "id": "bot"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   },
+   "short": {
+    "page_id": "short",
+    "title": "Short",
+    "body": "Too short to be writing.",
+    "body_chars": 24,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000017",
+      "type": "paragraph",
+      "text": "Too short to be writing."
+     }
+    ],
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   },
+   "c1": {
+    "page_id": "c1",
+    "title": "C1",
+    "body": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. \n\n> Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. ",
+    "body_chars": 357,
+    "blocks": [
+     {
+      "id": "00000000000000000000000000000022",
+      "type": "column_list",
+      "text": "",
+      "children": [
+       {
+        "id": "00000000000000000000000000000019",
+        "type": "column",
+        "text": "",
+        "children": [
+         {
+          "id": "00000000000000000000000000000018",
+          "type": "paragraph",
+          "text": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. "
+         }
+        ]
+       },
+       {
+        "id": "00000000000000000000000000000021",
+        "type": "column",
+        "text": "",
+        "children": [
+         {
+          "id": "00000000000000000000000000000020",
+          "type": "quote",
+          "text": "Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. "
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   },
+   "h2": {
+    "page_id": "h2",
+    "title": "H2",
+    "body": "Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. Indexes are a convenience; the files are the record, and the index can always be rebuilt. ",
+    "body_chars": 359,
+    "created": "2026-03-01T10:00:00.000Z",
+    "folder": "",
+    "path": "Home",
+    "database": "",
+    "created_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "last_edited_by": {
+     "type": "unknown",
+     "id": "me"
+    },
+    "authorship_prop": "",
+    "apple_notes_id": ""
+   }
+  }
+ },
+ "vault": [
+  {
+   "tier": "t1",
+   "zone": "note",
+   "source": "second-brain",
+   "author": "human",
+   "created": "2024-03-01",
+   "origin_ref": "raw/import/archive-note.md",
+   "payload": {
+    "title": "Archive note",
+    "note_type": "raw",
+    "voice": "",
+    "facet": "",
+    "folder": "Notes",
+    "uuid": "U1",
+    "body": "An engine that keeps a record should keep it in a shape its owner can read without it. An engine that keeps a record should keep it in a shape its owner can read without it. "
+   }
+  },
+  {
+   "tier": "t1",
+   "zone": "note",
+   "source": "second-brain",
+   "author": "human",
+   "created": "2023-05-02",
+   "origin_ref": "notes/plain.md",
+   "payload": {
+    "title": "Plain",
+    "note_type": "raw",
+    "voice": "",
+    "facet": "",
+    "folder": "Notes",
+    "uuid": "U2",
+    "body": "My own note on keeping things simple and in plain files, written long ago.\n\n> a quoted line from a book I liked a great deal"
+   }
+  }
+ ]
+}

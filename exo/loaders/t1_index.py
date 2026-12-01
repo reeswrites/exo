@@ -532,7 +532,12 @@ def _proj(fn_name: str):
 
 
 def run() -> None:
-    for name, fn in (("notes", notes), ("verdicts", verdicts), ("visits", visits),
+    for name, fn in (("notes", notes),
+                     # block-level voices of labeled and mixed Notion pages
+                     # (ADR-0036). Right after notes: the same overlay cut them.
+                     ("span", lambda: __import__(
+                         "exo.loaders.notion_writing", fromlist=["spans"]).spans()),
+                     ("verdicts", verdicts), ("visits", visits),
                      ("film_review", film_reviews),
                      ("collection", lambda: __import__(
                          "exo.loaders.collection", fromlist=["load"]).load()),
@@ -565,7 +570,7 @@ def run() -> None:
         print(f"  t1/{name:10s} {len(rows):>7,} rows -> {path.name}")
 
     # Zones no core loader writes at all — an instance's own T1 material.
-    core = {"notes", "verdicts", "visits", "film_review", "collection", "recipe",
+    core = {"notes", "span", "verdicts", "visits", "film_review", "collection", "recipe",
             "open_thread", "post", "draft", "procedure", "item", "item_event", "memory", "link",
             "project", "project_commit", "project_doc", "project_open"}
     for name, contributors in sorted(plugins.t1_loaders().items()):
