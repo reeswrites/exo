@@ -119,3 +119,20 @@ max_depth = 2
 # indexed, publication-graded copy; the peer is the current one. Which to use is
 # the agent's call, and it needs the fact stated to make it.
 # sources = { notion = "Notion" }
+
+# Field checks, run on every publish (exo/quality.py). A failed check never
+# blocks the publish; it is named in the brief under "Data problems" and
+# written to _quality.json. `where` and `ok` are SQL over the served table.
+#
+# [[quality]]
+# name = "Chat digests carry their chat's date"
+# table = "t1_notes"
+# where = "link <> ''"
+# ok = "dated_by <> ''"
+# recent_days = 7
+# min_share = 0.9
+#
+# [[quality]]
+# name = "Notion writing is arriving"
+# table = "t1_notes"
+# max_age_days = 3

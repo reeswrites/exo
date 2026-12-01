@@ -372,3 +372,14 @@ def test_under_matches_folder_prefixes_and_path_segments():
     assert fw.under({"folder": "Private/Shopping", "path": ""}, ["Private"])
     assert fw.under({"folder": "", "path": "Home/Private/People"}, ["Private"])
     assert not fw.under({"folder": "Privateish", "path": "Home/Notes"}, ["Private"])
+
+
+def test_dated_by_names_the_property_the_date_came_from():
+    # The created_time fallback is silent, which is how digests went undated
+    # for days; dated_by makes it checkable (exo/quality.py).
+    fw._USERS.update({api._norm_id(u["id"]): u["type"] for u in USERS})
+    page = _page(created=None)
+    page["created_time"] = "2026-11-25T12:00:00.000Z"
+    assert fw.shape(page, {})["dated_by"] == ""
+    page["properties"]["Started"] = {"type": "date", "date": {"start": "2026-10-17"}}
+    assert fw.shape(page, {})["dated_by"] == "Started"
