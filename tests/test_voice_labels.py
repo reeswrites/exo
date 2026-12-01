@@ -338,3 +338,25 @@ def test_the_shipped_manifests_hold_t1_span():
     root = Path(__file__).resolve().parent.parent
     for rel in ("exo/templates/serve-manifest.json", "fixtures/instance/serve-manifest.json"):
         assert json.loads((root / rel).read_text())["zones"]["t1_span"] == "hold", rel
+
+
+def test_a_short_owner_paragraph_cannot_verify_even_when_it_matches():
+    # "That makes sense." appears in any large corpus of his words by chance;
+    # a Claude line that short must not become his by matching it.
+    v = voice.Verifier(lambda: ["That makes sense. I think the archive should be mine first."])
+    assert not v("That makes sense.")
+    assert not v("That makes sense.\n\nI think the archive should be mine first.")
+    assert v("I think the archive should be mine first.")
+    assert voice.verifiable("one two three four five words here at least")
+    assert not voice.verifiable("too short to count")
+
+
+def test_an_owner_label_on_an_unreviewed_page_is_checked_not_trusted():
+    tree = [blk("quote", f"[!{OWNER}]\n{CLAUDE_TEXT}"), blk("paragraph", "plain words here")]
+    cut = voice.page_spans(page("u", tree), "unreviewed", verify=lambda _t: False)
+    assert (cut[0]["voice"], cut[0]["grounds"]) == ("unknown", False)
+    assert "not found verbatim" in cut[0]["flag"]
+    # unlabeled blocks on an unreviewed page keep today's meaning
+    assert (cut[1]["voice"], cut[1]["grounds"]) == (OWNER, True)
+    ok = voice.page_spans(page("u", tree), "unreviewed", verify=lambda _t: True)
+    assert (ok[0]["voice"], ok[0]["verified"], ok[0]["grounds"]) == (OWNER, True, True)

@@ -192,7 +192,9 @@ def page_spans(page: dict, verdict: str, verify=None) -> list[dict]:
             voice, flag = UNKNOWN, f"unknown marker [!{lab['layer']}]"
         else:
             voice = lab["voice"]
-        if voice == own and lab is not None and verdict in ("mixed", "ai"):
+        # `unreviewed` is a page the suspicion signals flagged: an owner label
+        # there is checked like on a mixed or ai page, never taken on trust.
+        if voice == own and lab is not None and verdict in ("mixed", "ai", "unreviewed"):
             verified = bool(verify and verify(text))
             if not verified:
                 voice, flag = UNKNOWN, "owner label not found verbatim in his words"
@@ -260,8 +262,23 @@ def chat_turns(path: Path | None = None) -> list[str]:
     return ["\n".join(v) for v in whole.values()]
 
 
+# A paragraph shorter than this cannot be verified: "That makes sense." or
+# "Yes, exactly." turns up somewhere in any large corpus of his words by
+# chance, so a short owner-labeled paragraph stays `unknown` (fail safe).
+MIN_VERIFY_CHARS = 30
+MIN_VERIFY_WORDS = 5
+
+
+def verifiable(p: str) -> bool:
+    return len(p) >= MIN_VERIFY_CHARS and len(p.split()) >= MIN_VERIFY_WORDS
+
+
 class Verifier:
-    """Is this text his, verbatim? Built once per index run, lazily."""
+    """Is this text his, verbatim? Built once per index run, lazily.
+
+    Every paragraph must be long enough to mean something (`verifiable`) and
+    appear whole in his words; one short or unmatched paragraph fails the
+    block."""
 
     def __init__(self, sources):
         self._sources = sources
@@ -272,4 +289,4 @@ class Verifier:
             self._corpus = "\x00".join(norm(s) for s in self._sources() if s)
         paras = [norm(p) for p in re.split(r"\n\s*\n", text or "")]
         paras = [p for p in paras if p]
-        return bool(paras) and all(p in self._corpus for p in paras)
+        return bool(paras) and all(verifiable(p) and p in self._corpus for p in paras)

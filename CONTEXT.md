@@ -92,7 +92,8 @@ searchable, never grounds, never quoted as his. The safe answer to "who wrote
 this", not a verdict that it was a machine.
 
 ### verified owner label
-An owner label (`[!<owner>]`) on a mixed or ai page whose words were found
+An owner label (`[!<owner>]`) on a mixed, ai or unreviewed page whose
+paragraphs are each at least 30 characters and 5 words and were found
 verbatim — whitespace and quote marks normalised, nothing else — in his chat
 turns, his vault notes or a human page. Only then does it ground. A label is
 text anyone can type, so this check, not the label, is what keeps a model's

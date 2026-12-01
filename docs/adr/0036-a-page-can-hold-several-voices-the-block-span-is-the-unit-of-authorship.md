@@ -49,9 +49,11 @@ one it is in.
    Page-level markers keep setting the verdict exactly as they did.
 
 3. **Only owner spans ground.** `<owner>-edited`, claude, quote and unknown
-   spans never do. On a mixed or ai page an owner label grounds only if its
-   words are found **verbatim** (whitespace and quote marks normalised, nothing
-   else) in his own chat turns (`t0_chat`, channel `his`), his vault notes, or a
+   spans never do. On a mixed, ai or unreviewed page an owner label grounds
+   only if every paragraph is long enough to mean something (at least 30
+   characters and 5 words: "That makes sense." matches any large corpus by
+   chance) and is found **verbatim** (whitespace and quote marks normalised,
+   nothing else) in his own chat turns (`t0_chat`, channel `his`), his vault notes, or a
    human page. A label is text anyone can type, a model included; this check is
    the hard guard behind "a machine's text never becomes his". A label that
    fails it is held as `unknown`, with the claimed label and the reason on the
