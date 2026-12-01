@@ -719,6 +719,22 @@ def build(served_counts: dict[str, int] | None = None,
               + ". Where you hold both, this surface is the filed and indexed copy and "
               "the peer is the current one. Reconcile them rather than reporting the "
               "same material twice.")
+    # Failed field checks (exo/quality.py), in the guarded tail beside
+    # freshness: both say how far to trust the rest, and neither may be the
+    # part that gets clipped. Silent when everything passes.
+    try:
+        checks = json.loads((srv / "_quality.json").read_text())["results"]
+    except Exception:
+        checks = []
+    failed = [c for c in checks if not c.get("ok")]
+    if failed:
+        T("")
+        T("## Data problems")
+        T("These checks on the record failed at the last publish. Answers that "
+          "lean on these tables or fields may be wrong; say so when it matters, "
+          "and do not repair the gap by guessing.")
+        for c in failed:
+            T(f"- {c['name']} (`{c['table']}`): {c['detail']}")
     T("")
     T("## Freshness")
     try:

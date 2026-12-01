@@ -162,6 +162,11 @@ def shape(page: dict, index: dict) -> dict:
         # re-dates every page without reading a single body again.
         "created": (_date(page, "Created") or _date(page, "Started")
                     or _date(page, "First seen") or page.get("created_time", "")),
+        # Which property `created` came from, or "" when it fell back to
+        # created_time. The fallback is silent by design, which is exactly how
+        # digests went undated for days; this makes it checkable (exo/quality.py).
+        "dated_by": next((k for k in ("Created", "Started", "First seen")
+                          if _date(page, k)), ""),
         "created_time": page.get("created_time", ""),
         "edited": page.get("last_edited_time", ""),
         "created_by": _who(page.get("created_by")),

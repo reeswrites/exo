@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 
 from .. import catalog, config, surface, toolzones
@@ -740,6 +741,19 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
 
         # The brief reads the projection we just wrote — never the store — so it
         # cannot carry held material even by mistake.
+        # Field checks (exo/quality.py) before the brief, because the brief
+        # carries their failures: a caller should hear that a field is broken
+        # from the same page that tells it what the record holds.
+        from .. import quality
+        checks = quality.check(out)
+        with open(out / "_quality.json", "w", encoding="utf-8") as f:
+            json.dump({"checked": len(checks), "results": checks}, f, indent=2)
+        for c in checks:
+            mark = "ok  " if c["ok"] else "FAIL"
+            print(f"  quality {mark} {c['name']}: {c['detail']}")
+            if not c["ok"] and os.environ.get("GITHUB_ACTIONS"):
+                print(f"::warning title=Data check failed::{c['name']}: {c['detail']}")
+
         from . import brief
         text = brief.build(dict(summary), history=history, src=out, offered=offered)
         (out / "brief.md").write_text(text, encoding="utf-8")

@@ -61,7 +61,7 @@ def note_id(source: str, payload: dict) -> str:
                      *[payload[k] for k in sorted(payload) if k not in _NOT_IDENTITY])
 
 
-_NOT_IDENTITY = {"authorship", "link", "notion_id"}
+_NOT_IDENTITY = {"authorship", "link", "notion_id", "dated_by"}
 
 
 def _loose(s: str) -> str:
@@ -170,6 +170,8 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
             # vault notes carry theirs in `notion_id`, so every note answers the
             # same question in the same column.
             "notion_id": p["page_id"],
+            # Which Notion property dated the row ("" = page creation time).
+            "dated_by": p.get("dated_by", ""),
         }
         out.append(Row(tier="t1", zone="note", source=SOURCE, author=author,
                        payload=payload, created=(p.get("created") or "")[:10] or None,
