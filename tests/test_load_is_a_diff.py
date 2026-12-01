@@ -354,7 +354,7 @@ def test_an_unrecognised_load_mode_refuses_rather_than_guessing(tmp_path, d1):
     bundle, _ = _bundle(tmp_path)
     proc = _import(bundle, d1, EXO_D1_LOAD="incremental")
     assert proc.returncode == 1
-    assert "neither 'diff' nor 'full'" in (proc.stdout + proc.stderr)
+    assert "is not 'diff', 'skip' or 'full'" in (proc.stdout + proc.stderr)
     assert not d1["db"].exists(), "it must refuse before it writes"
 
 

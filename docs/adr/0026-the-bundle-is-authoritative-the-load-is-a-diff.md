@@ -1,6 +1,7 @@
 # ADR-0026 — The bundle stays authoritative; the load becomes a diff
 
-Status: accepted · 2026-09-01 · phases 0–2 shipped 2026-09-06
+Status: accepted · 2026-09-01 · phases 0–2 shipped 2026-09-06 · phase 3 shipped
+2026-12-01 for every table with a verified key; `t0_music` is still out
 
 Extends [ADR-0005](0005-split-the-etl-laptop-ingests-cloud-rebuilds.md). It
 changes how "the bundle is authoritative over D1" is *enforced*, not whether.
@@ -225,12 +226,101 @@ that instead, so the guarantees do not move:
   flipped to `hold` still loses its table.
 - Row-level removal becomes an explicit delete-by-key list, emitted by the same
   code that decides what may leave — never inferred by the loader.
+  *Corrected 2026-12-01, by building it:* the bundle ships the opposite list and
+  it is the stronger one. It carries every row that MAY be in D1 — key, digest,
+  per table — and the loader deletes everything not on it. A delete list fails
+  open: a row nobody thought to list stays. An allowlist fails closed: a row
+  nobody listed goes, whatever put it there. The loader still decides nothing
+  about policy; it only computes set difference against what `publish` emitted.
 - The `expected-counts.txt` read-back stays, and is now the check that the diff
   was *complete* rather than merely applied. It already exists for a stronger
   reason (2026-08-19, five green batches and three empty tables), and it is what
   makes this change safe to ship.
 - A full reload runs weekly and on demand, as the backstop. The expensive path
-  becoming rare is the point; it becoming unreachable is not.
+  becoming rare is the point; it becoming unreachable is not. *As of 2026-12-01
+  it is on demand only (`EXO_D1_LOAD=full`), plus automatically for any table
+  the read-back finds wrong; nothing schedules a weekly one yet.*
+
+## Phase 3, as built — 2026-12-01
+
+**Why now.** Phase 2 made a table that did not move free, and left a table that
+moved costing all of it. The notes lane is exactly that case: `t2_atom` (~20,000
+rows) and `t1_notes` (~3,000) change on nearly every fire, so each fire reloaded
+both. On 2026-12-01 a fire logged
+
+    reload t1_notes  (has 3206 rows, bundle has 3234)
+    reload t2_atom  (has 19956 rows, bundle has 20160)
+    == done: warehouse now matches this bundle — 50562 rows written, 1 table(s) left alone ==
+
+and three fires plus the nightly wrote ~175,000 rows. D1 stopped accepting
+writes for the rest of the UTC day. The delta in that fire was a few hundred
+rows.
+
+**What it does.** For a table whose count or digest differs, whose key this
+bundle verified unique, and which D1 already has:
+
+1. `import.sh` hands it to `d1diff.py`, which ships in the bundle and is the
+   standard library only. It reads `rowid, id, origin_ref, row_hash` from D1,
+   paged by rowid, in the probe phase — before the run has written anything, for
+   the stale-read reason in §2. Rows read are the cheap meter.
+2. It checks that read against the count and digest the probe just took. If
+   they disagree, D1 moved, and the table is rewritten whole (§3).
+3. A row is identified by `(id, origin_ref, row_hash)`: a bundle row D1 does
+   not hold is inserted, and a D1 row the bundle does not carry is deleted by
+   **rowid**, in batches. Not by key: nothing is indexed on the key, so a
+   `DELETE … WHERE id = ?` would scan the table once per statement and spend the
+   read budget instead. A changed row is a delete and an insert, which is what
+   an `UPDATE` would bill anyway — so §2's "true upsert" for the project tables
+   turned out not to be needed either.
+4. The inserted rows are the exact tuples `data/<table>.sql` would insert,
+   carried per row in `rows/<table>.jsonl`, so a diffed row and a reloaded row
+   are the same bytes and hash the same.
+5. The read-back at the end is unchanged and is the proof (§4). A diffed table
+   that fails it gets one patient look — a full reload is the bill the diff
+   avoids, and must not be spent on a read that has not caught up — and then is
+   rewritten whole, loudly (`FALLBACK: the diff of … did not produce the bundle`).
+
+The diff refuses, and the table takes the old path, whenever it would not be the
+cheaper one: when no row survives, and when inserts plus deletes reach the
+table's row count. The first is also the shape check. Every row's digest carries
+the table's DDL fingerprint (§3), so a column or index change makes every row
+differ, nothing survives, and the table gets the `DROP`/`CREATE` that applies it.
+A kept row is the evidence that the live table was made from this DDL.
+
+**No schema change.** No new column, no new index, no key constraint in D1.
+Anything that changed the DDL would have changed every table's fingerprint, and
+the first deploy would have reloaded all of them — ~130,000 rows in one day to
+start saving them.
+
+**Which tables.** Every table whose `(id, origin_ref)` is unique in the bundle
+being published, checked on that run's rows (§1). On the 2026-11-24 bundle that
+is every table but two: `t0_music`, where repeat plays share a key (33,300 of
+42,930 rows), and `t0_music_day`, which has no `id`. Both keep phase 2's
+skip-or-reload. An empty table is never diffed either; it reloads for free.
+
+**What a notes fire should cost now.** The rows that moved, times one plus the
+table's index count (`t1_notes` has two, `t2_atom` one). If the 2026-12-01 fire's
+deltas were all additions, that is 28 × 3 + 204 × 2 ≈ 500 rows written, against
+50,562 — plus ~23,000 rows read for the key reads. Edited notes add a delete per
+changed row. Not yet measured against D1.
+
+**Rollbacks**, each one environment variable: `EXO_D1_LOAD=skip` is phase 2
+exactly (diff off, skip on), `EXO_D1_LOAD=full` is the old load. A runner with
+no `python3` gets phase 2 and says so.
+
+**Still out.**
+
+- `t0_music`. It is the nightly's biggest table and the one this phase was first
+  for, and it cannot be keyed on `(id, origin_ref)`. Strictly, deleting by
+  rowid removes the reason a repeated key was disqualifying — the multiset of
+  `(key, digest)` would still match — but a scrobble's repeats share a key
+  hundreds of times over, so a 31-bit collision inside one key is no longer
+  negligible, and a collision there is a wrong row the digest sum cannot see.
+  Putting `created` in the key, or bucketing by month, are still the two ways
+  out, and neither is decided here.
+- How many rows one `wrangler d1 execute --json --command` will return. The key
+  read pages at 5,000 rows (`EXO_D1_PAGE`) so it does not depend on the answer,
+  but the page size has not been tried against D1.
 
 ## Consequences
 

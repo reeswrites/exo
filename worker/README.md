@@ -109,6 +109,18 @@ done
 gets dropped, so tightening `serve-manifest.json` actually removes data. Tables
 prefixed `wh_` are protected, which is where the audit log lives.
 
+It also writes as little as it can, because D1's free tier allows 100,000 rows
+written a day and bills every index entry as one (ADR-0026). It asks D1 what it
+holds first. A table that already matches is left alone. A table that changed
+is diffed row by row where the bundle verified its key unique — only the rows
+that moved are deleted and inserted — and rewritten whole where it did not
+(`t0_music`), or where a diff would not be cheaper. The diff runs `python3`
+(standard library only); without one, changed tables are rewritten whole. The
+last line reports rows written by wrangler's own count. Either way the rows and
+digest of every table are read back at the end, and a table that does not match
+is rewritten whole. To turn the diff off, `EXO_D1_LOAD=skip`; to rewrite
+everything, `EXO_D1_LOAD=full`.
+
 Import before deploy, in that order, whenever the worker learns about a new
 table. `resources/list` queries `t1_procedure` directly, so a worker deployed
 ahead of its bundle answers nothing at all for the brief either.
