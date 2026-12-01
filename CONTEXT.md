@@ -71,6 +71,33 @@ convention — the `source` profile physically lacks the T2 views.
 Whether a row may be believed as evidence about you. Human capture grounds;
 machine conclusion does not. Travels with the row, so provenance survives a join.
 
+### voice
+Who wrote a span: the owner (his `owner.voice`), the owner editing a draft
+(`<owner>-edited`), `claude`, `quote` (someone else, with a source), or
+`unknown`. Written in Notion as a quote block whose first line is `[!layer]
+meta` — the owner's site grammar, unchanged (ADR-0036). A page's authorship
+verdict is only the default for blocks that carry no label.
+
+### span
+One block of a Notion page, with everything nested under it, as a row of
+`t1_span`. The unit of authorship once a page holds more than one voice: a page
+with any label, and every mixed page, grounds only through its spans, and only
+the owner's spans ground. A page with no labels has no spans and reads as it
+always did.
+
+### unknown
+A span nobody can attribute: an unlabeled block on a mixed page, a marker the
+grammar does not define, or an owner label that failed verification. Stored and
+searchable, never grounds, never quoted as his. The safe answer to "who wrote
+this", not a verdict that it was a machine.
+
+### verified owner label
+An owner label (`[!<owner>]`) on a mixed or ai page whose words were found
+verbatim — whitespace and quote marks normalised, nothing else — in his chat
+turns, his vault notes or a human page. Only then does it ground. A label is
+text anyone can type, so this check, not the label, is what keeps a model's
+words from becoming his. On a human page an owner label is simply his.
+
 ### stored identity
 A row's id is a hash of its content *and its `source` string*, so a source
 string is data rather than branding. Renaming one in place re-mints every id
