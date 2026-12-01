@@ -27,6 +27,11 @@ Bundle layout under zones/_serve/cf/:
     ddl/<table>.sql   the same DDL, one table at a time, which is what the import
                       applies in front of that table's own data (ADR-0026)
     data/<table>.sql  batched INSERTs, one file per table
+    rows/<table>.jsonl  per-row key + digest + rendered tuple, for the tables
+                      whose key this run verified unique — what the row diff
+                      plans from (ADR-0026 phase 3). Never read by a reload.
+    diff-tables.txt   which tables have a rows/ file, i.e. may be diffed
+    d1diff.py         the row diff itself, stdlib-only, run by import.sh
     vectors.f32       row-major float32, atom vectors then note vectors
     vectors.json      index sidecar — row i of the blob is rows[i]
     exposure.json     publicity per served zone (ADR-0019), resolved by `publish`
@@ -40,6 +45,7 @@ import json
 import shutil
 import sys
 from array import array
+from pathlib import Path
 
 import duckdb
 
@@ -218,8 +224,20 @@ def _oversized_row(table, header, names, row, h) -> list[str]:
     return out
 
 
+def _key_value(v):
+    """A key cell as D1 will hand it back in JSON: what `_sql_literal` renders,
+    before it is rendered. The row diff matches the bundle's keys against D1's,
+    so the two sides have to agree on what a value IS — a bool is stored as 0/1,
+    a date as its text."""
+    if v is None or isinstance(v, (int, float)) and not isinstance(v, bool):
+        return v
+    if isinstance(v, bool):
+        return int(v)
+    return str(v)
+
+
 def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
-                source: str | None = None) -> tuple[str, dict]:
+                source: str | None = None, rows_dir=None) -> tuple[str, dict]:
     # `source` is a DuckDB relation to read INSTEAD of the parquet — how a table
     # derived at publish time (`_emit_music_day`) goes through exactly the same
     # DDL, digest and batching as everything else rather than a second writer.
@@ -244,8 +262,10 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
     # against a database that reported itself healthy. Dropping costs nothing —
     # each data file re-inserts the table in full.
     ddl = [f'DROP TABLE IF EXISTS "{table}";', f'CREATE TABLE "{table}" ({ddl_cols});']
+    n_indexes = 0
     for c in _INDEXES.get(table, []):
         if c in names:
+            n_indexes += 1
             ddl.append(
                 f'CREATE INDEX IF NOT EXISTS "idx_{table}_{c}" ON "{table}" ("{c}");'
             )
@@ -270,10 +290,11 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
     header = f'INSERT INTO "{table}" ({collist}) VALUES\n'
     lines = [f'DELETE FROM "{table}";']  # re-import is idempotent
 
-    # The key a diff would use, checked rather than assumed (ADR-0026 §1). Still
-    # only RECORDED — phase 2 skips whole tables and never needs a key — but the
-    # answer is in now, from the 2026-09-03 nightly, and it is not the one the ADR
-    # inferred. The served `t1_notes` key IS unique: publish.py's 3,444 rows
+    # The key the row diff uses, checked rather than assumed (ADR-0026 §1). Since
+    # phase 3 it decides something: a table whose key is unique in THIS bundle
+    # ships a per-row sidecar and may be diffed; any other table keeps phase 2's
+    # skip-or-reload. The answer from the 2026-09-03 nightly is not the one the
+    # ADR first inferred. The served `t1_notes` key IS unique: publish.py's 3,444 rows
     # against 1,984 distinct ids describes the whole record, and the published
     # slice is a different, smaller set of rows. `t0_music` is the collision —
     # 32,544 of 41,601 rows share a key — because the id hashes the sorted PAYLOAD
@@ -282,10 +303,16 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
     # track therefore lands on one (id, origin_ref). That is by design, not a
     # defect: `csv_sources.py:100` explains why the scrobble stream splices on
     # time instead of merging on a key. It does mean phase 3 cannot key that
-    # table this way.
+    # table this way, and it does not: t0_music fails this check on every run and
+    # reloads whole when it moves.
     key_at = [names.index(c) for c in ("id", "origin_ref") if c in names]
     seen: set[tuple] = set()
     duplicate_keys = 0
+    # One record per row for the diff: its key, its digest, and the exact tuple
+    # the reload would insert, so a diffed row is the reloaded row byte for byte.
+    # Collected only where a full key exists; written only if it proves unique.
+    keyed = len(key_at) == 2
+    side: list[str] = []
 
     digest = 0
     batch: list[str] = []
@@ -304,7 +331,12 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
             if batch:
                 lines.append(header + ",\n".join(batch) + ";")
                 batch, size = [], len(header)
-            lines.extend(_oversized_row(table, header, names, r, h))
+            pieces = _oversized_row(table, header, names, r, h)
+            lines.extend(pieces)
+            if keyed:
+                side.append(json.dumps(
+                    {"k": [_key_value(r[i]) for i in key_at], "h": h,
+                     "stmts": pieces}, ensure_ascii=False))
             if key_at:
                 k = tuple(r[i] for i in key_at)
                 duplicate_keys += k in seen
@@ -316,6 +348,10 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
                 duplicate_keys += 1
             else:
                 seen.add(k)
+        if keyed:
+            side.append(json.dumps(
+                {"k": [_key_value(r[i]) for i in key_at], "h": h, "v": tup},
+                ensure_ascii=False))
         # +2 for the ",\n" joiner; flush before crossing the limit, and never
         # emit an empty batch when a single row is itself oversized.
         if batch and size + len(tup) + 2 > _MAX_STATEMENT_BYTES:
@@ -327,12 +363,34 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
         lines.append(header + ",\n".join(batch) + ";")
 
     (out_dir / f"{table}.sql").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    # Diff-eligible only on evidence from this run's own rows: both key columns
+    # present, no two rows sharing a key, and something to diff. Everything else
+    # — t0_music, whose repeat plays share a key; t0_music_day, which has no
+    # id at all; an empty table — keeps phase 2's skip-or-reload.
+    diff = keyed and duplicate_keys == 0 and len(rows) > 0
+    if diff and rows_dir is not None:
+        rows_dir.mkdir(parents=True, exist_ok=True)
+        head = json.dumps({
+            "table": table,
+            "key": [names[i] for i in key_at],
+            "row_hash": ROW_HASH,
+            "rows": len(rows),
+            "digest": digest,
+            "shape": shape,
+            "indexes": n_indexes,
+            "insert_header": header,
+            "max_bytes": _MAX_STATEMENT_BYTES,
+        }, ensure_ascii=False)
+        (rows_dir / f"{table}.jsonl").write_text(
+            head + "\n" + "\n".join(side) + "\n", encoding="utf-8")
     return ddl_text, {
         "rows": len(rows),
         "digest": digest,
         "shape": shape,
         "key": [names[i] for i in key_at],
         "duplicate_keys": duplicate_keys,
+        "diff": diff and rows_dir is not None,
     }
 
 
@@ -394,14 +452,14 @@ def _music_day_rows(con, parquet) -> list[tuple]:
     return out
 
 
-def _emit_music_day(con, parquet, out_dir, ddl_dir=None) -> tuple[str, dict]:
+def _emit_music_day(con, parquet, out_dir, ddl_dir=None, rows_dir=None) -> tuple[str, dict]:
     con.execute("CREATE OR REPLACE TEMP TABLE _music_day "
                 "(day VARCHAR, plays BIGINT, artists VARCHAR)")
     rows = _music_day_rows(con, parquet)
     if rows:
         con.executemany("INSERT INTO _music_day VALUES (?, ?, ?)", rows)
     return _emit_table(con, None, MUSIC_DAY, out_dir, ddl_dir=ddl_dir,
-                       source="_music_day")
+                       source="_music_day", rows_dir=rows_dir)
 
 
 # Every vector kind the blob is made of. `vectors.f32` is ONE artifact — the
@@ -575,11 +633,14 @@ def _emit_save_vectors(con, out, *, partial: bool) -> dict:
 IMPORT_SH = r"""#!/bin/sh
 # Load this bundle into D1, making the database MATCH it exactly.
 #
-# Usage: [WRANGLER="npx wrangler"] [EXO_D1_LOAD=full] ./import.sh <d1-database-name>
+# Usage: [WRANGLER="npx wrangler"] [EXO_D1_LOAD=diff|skip|full] ./import.sh <d1-database-name>
 #
-# It asks D1 what it already holds and rewrites only the tables that differ
-# (ADR-0026 phase 2). `EXO_D1_LOAD=full` turns that off and rewrites everything,
-# which is the rollback: no revert, no deploy, one environment variable.
+# It asks D1 what it already holds, leaves the tables that match alone (ADR-0026
+# phase 2), and for a table that differs writes only the rows that moved where it
+# can (phase 3) — rewriting the table whole where it cannot. Two rollbacks, each
+# one environment variable and no deploy:
+#   EXO_D1_LOAD=skip  phase 2 only: a table that differs is rewritten whole
+#   EXO_D1_LOAD=full  ask nothing, rewrite everything
 #
 # A full bundle reconciles first: any table in D1 not in served-tables.txt is
 # dropped. A partial one drops nothing — see bundle-scope.txt.
@@ -619,7 +680,10 @@ PRESENT="$(mktemp)"
 PROBE="$(mktemp)"
 RELOAD="$(mktemp)"
 ACTUAL=""; MISMATCH=""; REPAIR="$(mktemp)"
-trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH"' EXIT
+# Per-run, never the bundle directory: a diff planned against yesterday's D1 and
+# left lying in the bundle must not be found by a re-run.
+DIFFDIR="$(mktemp -d)"
+trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH"; rm -rf "${DIFFDIR:?}"' EXIT
 
 # ── what D1 already matches ────────────────────────────────────────────────────
 # The load's entire cost is re-inserting rows that did not move. On 2026-09-01 a
@@ -627,11 +691,19 @@ trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH
 # 100,000 a day. So before writing anything, ask D1 what it holds and leave the
 # tables that already agree alone (ADR-0026 phase 2).
 #
-# This is a SKIP, not a merge. A table is either rewritten exactly as it always
-# was — DROP, CREATE, DELETE, INSERT, the same files byte for byte — or not
-# touched at all. Nothing is patched onto anything, which is why the revocation
-# guarantee does not move: a held row changes its table's digest, the table stops
-# matching, and it is rewritten without that row.
+# A table that matches is not touched. A table that differs is either rewritten
+# exactly as it always was — DROP, CREATE, DELETE, INSERT, the same files byte for
+# byte — or, since phase 3, DIFFED: d1diff.py reads its keys and digests, and
+# only the rows the bundle does not carry are deleted and only the rows D1 does
+# not hold are inserted. On 2026-12-01 three notes fires and the nightly wrote
+# ~175,000 rows against a 100,000 budget, because `t2_atom` and `t1_notes` move on
+# nearly every fire and each move cost the whole table.
+#
+# The revocation guarantee does not move either way. A held row changes its
+# table's digest, so the table stops matching; a reload rewrites it without the
+# row, and a diff deletes it because the bundle does not carry it. The read-back
+# at the end is the proof in both cases, and a diffed table that fails it is
+# rewritten whole.
 #
 # It reads BEFORE it writes, and that is not a preference. D1 reads back stale
 # for seconds after a bulk load — on 2026-08-19 six tables verified as EMPTY and
@@ -640,8 +712,8 @@ trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH
 # single byte, including before the reconcile's DROPs.
 LOAD="${EXO_D1_LOAD:-diff}"
 case "$LOAD" in
-  diff|full) ;;
-  *) echo "import.sh: EXO_D1_LOAD='$LOAD' is neither 'diff' nor 'full' — refusing." >&2
+  diff|skip|full) ;;
+  *) echo "import.sh: EXO_D1_LOAD='$LOAD' is not 'diff', 'skip' or 'full' — refusing." >&2
      exit 1 ;;
 esac
 
@@ -690,11 +762,27 @@ $TERMS;" > "$PROBE" 2>&1; then
 fi
 
 : > "$RELOAD"
+
+# The row diff needs a probe to stand on, a table list, and a Python to run it.
+# Missing any of them is not an error — it is phase 2, which rewrites a changed
+# table whole and costs what it always did.
+PY="${EXO_D1_PYTHON:-python3}"
+DIFF_OK=no
+DIFFED=0; DIFF_INS=0; DIFF_DEL=0
+if [ "$LOAD" = "diff" ] && [ "$PROBED" = yes ] && [ -s "$HERE/diff-tables.txt" ]; then
+  if [ -f "$HERE/d1diff.py" ] && command -v "$PY" >/dev/null 2>&1; then
+    DIFF_OK=yes
+  else
+    echo "  no $PY (or no d1diff.py) here — a table that changed is rewritten whole"
+  fi
+fi
+
 # expected-counts.txt is `table|rows|digest`; the probe returns
 # "<table>": "<rows>|<digest>". Same two files the verify step reads, asked
 # before the load instead of after it.
 while IFS="|" read -r t want_n want_h; do
   [ -n "$t" ] || continue
+  note=""
   # A table the bundle says is EMPTY is never skipped. Its digest is 0 whatever
   # shape it has, so a column or index change on an empty table would otherwise
   # survive forever — the `first_seen` scar arriving from the other direction.
@@ -717,7 +805,42 @@ while IFS="|" read -r t want_n want_h; do
       SKIPPED=$(( SKIPPED + 1 ))
       continue
     fi
-    echo "  reload $t  ($why)"
+    # Phase 3. Only for a table D1 has, the bundle verified keyable, and the
+    # probe just measured — and the key read happens HERE, before the run has
+    # written a byte, for the same stale-read reason the probe does. The helper
+    # either writes a diff file or says why not; a crash is a "why not".
+    if [ "$DIFF_OK" = yes ] && [ "$why" != absent ] \
+       && grep -qxF "$t" "$HERE/diff-tables.txt"; then
+      x="$DIFFDIR/$t.sql"
+      if res=$("$PY" "$HERE/d1diff.py" "$DB" "$t" "$got_n" "$got_h" "$HERE" \
+                 "$x" < /dev/null 2> "$DIFFDIR/$t.err"); then
+        res=$(printf '%s\n' "$res" | tail -1)
+      else
+        res="full the diff helper failed"
+      fi
+      if [ -s "$DIFFDIR/$t.err" ]; then sed 's/^/    /' "$DIFFDIR/$t.err"; fi
+      case "$res" in
+        "diff "*)
+          ins=$(echo "$res" | cut -d' ' -f2)
+          del=$(echo "$res" | cut -d' ' -f3)
+          kept=$(echo "$res" | cut -d' ' -f4)
+          est=$(echo "$res" | cut -d' ' -f5)
+          echo "  diff $t  ($why): +$ins -$del rows, $kept untouched (~$est D1 writes counting indexes)"
+          DIFFED=$(( DIFFED + 1 ))
+          DIFF_INS=$(( DIFF_INS + ins ))
+          DIFF_DEL=$(( DIFF_DEL + del ))
+          echo "$t" >> "$RELOAD"
+          continue
+          ;;
+        *)
+          # No diff file may survive a "full" verdict: its presence is what the
+          # load and the read-back take to mean "this table was diffed".
+          if [ -f "$x" ]; then mv -f "$x" "$x.discarded"; fi
+          note=" — whole, not diffed: ${res#full }"
+          ;;
+      esac
+    fi
+    echo "  reload $t  ($why)$note"
   fi
   echo "$t" >> "$RELOAD"
 done < "$HERE/expected-counts.txt"
@@ -726,6 +849,9 @@ done < "$HERE/expected-counts.txt"
 TO_LOAD=$(grep -c . "$RELOAD" || true)
 if [ "$SKIPPED" -gt 0 ]; then
   echo "  $SKIPPED table(s) already match this bundle — not writing them"
+fi
+if [ "$DIFFED" -gt 0 ]; then
+  echo "  $DIFFED table(s) diffed row by row: +$DIFF_INS -$DIFF_DEL rows"
 fi
 if [ "$TO_LOAD" -eq 0 ]; then
   echo "  nothing to load: every served table already matches"
@@ -866,10 +992,17 @@ while IFS= read -r t; do
     echo "  missing from the bundle. That is a broken bundle, not a load to retry." >&2
     exit 1
   }
-  sz=$(( $(wc -c < "$d" | tr -d " ") + $(wc -c < "$f" | tr -d " ") ))
+  # A diffed table brings its diff and NOT its DDL: the DDL opens with DROP
+  # TABLE, which is the whole cost the diff exists to avoid.
+  x="$DIFFDIR/$t.sql"
+  if [ -f "$x" ]; then
+    sz=$(wc -c < "$x" | tr -d " ")
+  else
+    sz=$(( $(wc -c < "$d" | tr -d " ") + $(wc -c < "$f" | tr -d " ") ))
+  fi
   cur=$(wc -c < "$BATCH" | tr -d " ")
   if [ "$cur" -gt 0 ] && [ $((cur + sz)) -gt "$BUDGET" ]; then flush; fi
-  cat "$d" "$f" >> "$BATCH"
+  if [ -f "$x" ]; then cat "$x" >> "$BATCH"; else cat "$d" "$f" >> "$BATCH"; fi
 done < "$RELOAD"
 flush
 rm -f "$BATCH"
@@ -889,7 +1022,7 @@ rm -f "$BATCH"
 echo "== verifying rows and digest =="
 ACTUAL="$(mktemp)"
 MISMATCH="$(mktemp)"
-trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH"' EXIT
+trap 'rm -f "$LIVE" "$PRESENT" "$PROBE" "$RELOAD" "$REPAIR" "$ACTUAL" "$MISMATCH"; rm -rf "${DIFFDIR:?}"' EXIT
 
 read_counts() {
   # --command, NOT --file. `--file` is the bulk IMPORT path: it uploads the SQL
@@ -931,8 +1064,27 @@ find_mismatches() {
   done < "$HERE/expected-counts.txt"
 }
 
+# Whether any table that disagrees was one this run DIFFED.
+diffed_mismatch() {
+  while IFS="|" read -r t _ _; do
+    if [ -f "$DIFFDIR/$t.sql" ]; then return 0; fi
+  done < "$MISMATCH"
+  return 1
+}
+
 read_counts
 find_mismatches
+
+# A diffed table that disagrees gets one patient look before anything is
+# rewritten. The repair below is a full reload, and for a diffed table that is
+# the exact bill the diff was there to avoid — so it must not be spent on a read
+# that merely has not caught up, which D1 does for seconds after a load.
+if [ -s "$MISMATCH" ] && diffed_mismatch; then
+  echo "  a diffed table does not match yet — looking again before rewriting it whole"
+  sleep ${D1_REPAIR_PAUSE:-10}
+  read_counts
+  find_mismatches
+fi
 
 if [ -s "$MISMATCH" ]; then
   echo "  the load lied — these tables do not match the bundle:"
@@ -953,6 +1105,11 @@ if [ -s "$MISMATCH" ]; then
     echo "  reapplying them one file at a time (attempt $attempt of 3)"
     while IFS="|" read -r t want got; do
       [ -f "$HERE/data/$t.sql" ] || { echo "    $t: no data file in the bundle" >&2; exit 1; }
+      # Loud, because it is the diff failing its proof. The fallback is the old
+      # path and it is correct; it is also the whole table's writes again.
+      if [ -f "$DIFFDIR/$t.sql" ]; then
+        echo "    FALLBACK: the diff of $t did not produce the bundle — rewriting it whole"
+      fi
       # DDL as well as data, and it matters more now than it used to. A table
       # that got here after being SKIPPED was never re-created this run, so its
       # shape is whatever some earlier run left — and ADR-0026 §3 is explicit
@@ -993,7 +1150,9 @@ fi
 # number nobody sees is a number nobody acts on — and now it is the number that
 # says whether the skip is working: a night whose delta was sixty rows should
 # report hundreds, not 87,419.
-echo "== done: $DB now matches this bundle — $WRITTEN rows written, $SKIPPED table(s) left alone =="
+# The diff's +/- are ROWS; the written figure is wrangler's own meter, which on D1
+# counts index entries too and includes any fallback reload.
+echo "== done: $DB now matches this bundle — $WRITTEN rows written, $SKIPPED table(s) left alone, $DIFFED diffed (+$DIFF_INS -$DIFF_DEL rows) =="
 """
 
 
@@ -1078,6 +1237,15 @@ def _emit_reconcile(out, tables: dict[str, dict], scope: str) -> None:
     (out / "probe-terms.txt").write_text(
         "".join(f"{t}|{terms[t]}\n" for t in served_tables), encoding="utf-8")
 
+    # Which tables may be diffed row by row rather than reloaded (ADR-0026
+    # phase 3), and the helper that does it. Shipped in the bundle rather than
+    # imported from the engine because import.sh runs from the bundle directory
+    # on whatever machine loads D1, with no `exo` installed beside it.
+    (out / "diff-tables.txt").write_text(
+        "".join(f"{t}\n" for t in served_tables if tables[t].get("diff")),
+        encoding="utf-8")
+    shutil.copyfile(Path(__file__).with_name("d1diff.py"), out / "d1diff.py")
+
     script = IMPORT_SH
     sh = out / "import.sh"
     sh.write_text(script, encoding="utf-8")
@@ -1131,20 +1299,23 @@ def run() -> int:
             if scope == "partial" and p.stem not in rebuilt:
                 continue
             ddl, info = _emit_table(con, p, p.stem, out / "data",
-                                    ddl_dir=out / "ddl")
+                                    ddl_dir=out / "ddl", rows_dir=out / "rows")
             schema.append(ddl)
             tables[p.stem] = info
-            # The duplicate count is reported, not enforced. ADR-0026 §1 keys a
-            # diff on (id, origin_ref) and CHECKS rather than assumes it — this
-            # is that check, landed while the load is still a full rewrite, so
-            # the answer arrives from production before anything depends on it.
+            # The duplicate count is reported, never fatal. ADR-0026 §1 keys the
+            # row diff on (id, origin_ref) and CHECKS rather than assumes it —
+            # this is that check, and since phase 3 its answer decides whether
+            # the table ships rows/<table>.jsonl and may be diffed. A table with
+            # duplicates is not wrong; it just reloads whole when it moves.
             dup = info["duplicate_keys"]
             print(f"  D1  {p.stem:<18}{info['rows']:>8,} rows"
-                  + (f"   — {dup:,} rows share a key with another"
+                  + (f"   — {dup:,} rows share a key with another; "
+                     "reloads whole when it moves"
                      if dup else ""))
             if p.stem == "t0_music":
                 ddl, info = _emit_music_day(con, p, out / "data",
-                                            ddl_dir=out / "ddl")
+                                            ddl_dir=out / "ddl",
+                                            rows_dir=out / "rows")
                 schema.append(ddl)
                 tables[MUSIC_DAY] = info
                 print(f"  D1  {MUSIC_DAY:<18}{info['rows']:>8,} rows   — derived from t0_music")
@@ -1207,7 +1378,8 @@ def run() -> int:
             "d1_tables": {t: i["rows"] for t, i in tables.items()},
             "d1_rows_total": sum(i["rows"] for i in tables.values()),
             # What a diff would key on, and whether it could (ADR-0026 §1).
-            "d1_keys": {t: {"key": i["key"], "duplicate_keys": i["duplicate_keys"]}
+            "d1_keys": {t: {"key": i["key"], "duplicate_keys": i["duplicate_keys"],
+                            "diff": i.get("diff", False)}
                         for t, i in tables.items()},
             # The DDL fingerprint every row's hash carries. Recorded so a run that
             # reloaded a table can be told apart from one that skipped it: two
