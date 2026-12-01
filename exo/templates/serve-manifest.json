@@ -36,6 +36,7 @@
     "t2_atom": "serve",
     "t2_atom_vec": "serve",
     "t2_note_vec": "serve",
+    "t1_span": "hold",
     "rows": "hold",
     "cache_captures": "hold",
     "cache_collision": "hold",
@@ -76,6 +77,7 @@
     "t0_attention_thread": "Threads of thinking that have held your attention across chats, from a Notion database a skill keeps. Titles, touch counts and dates, plus a machine-written summary and dated moves \u2014 what `recent_topics` reads.",
     "t0_chat": "Your own turns only. The assistant's half is another model's output, not your words.",
     "t1_procedure": "Your own methods, published as MCP resources (ADR-0016). Listing it here only lets a procedure BE published — each one still carries its own serve: flag, and a served one that reads a held zone fails the build.",
+    "t1_span": "Block-level voices of labeled and mixed Notion pages (ADR-0036): every block of such a page with its voice, including Claude's words and blocks nobody has labeled yet. Held by default. Serving it publishes text that is not the owner's, so it waits for the tools that filter by voice.",
     "rows": "The cross-zone provenance union. Held: it is a join surface, not an answer."
   },
   "zone_exposure": {

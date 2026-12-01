@@ -162,7 +162,17 @@ def atomize() -> list[Row]:
         "WHERE note_type <> 'refined' AND body <> '' ORDER BY origin_ref"
     )
     seen: dict[str, dict] = {}
-    for ref, title, folder, body in read_source(q):
+    docs = list(read_source(q))
+    # A page that holds several voices grounds only through its spans
+    # (ADR-0036): its note row is grounds=false, so the query above never sees
+    # it, and its grounding spans — the owner's, verified — are cut here instead.
+    # After the notes, so a span that repeats a note's atom leaves that atom
+    # exactly as it was.
+    if _ready("t1_span", "text", "title", "folder", "ordinal"):
+        docs += read_source(
+            "SELECT origin_ref, title, folder, text FROM t1_span "
+            "WHERE text <> '' ORDER BY origin_ref, ordinal, id")
+    for ref, title, folder, body in docs:
         title_s = (title or "").strip()
         for span in _cut_blocks(body or ""):
             if span == title_s:            # title-dupe (Apple Notes echoes the title)
@@ -224,6 +234,14 @@ def embed_notes() -> list[Row]:
     rows = read_source(
         "SELECT id, body FROM t1_notes WHERE body <> '' ORDER BY id"
     )
+    # A spanned page's note row does not ground (ADR-0036); its vector is
+    # embedded from its grounding spans alone, under the same note id.
+    if _ready("t1_span", "note_id", "text", "ordinal"):
+        extra = read_source(
+            "SELECT note_id, string_agg(text, '\n\n' ORDER BY ordinal) FROM t1_span "
+            "WHERE note_id <> '' AND text <> '' GROUP BY note_id")
+        if extra:
+            rows = sorted(list(rows) + list(extra), key=lambda r: r[0])
     texts = [(b or "")[:2000] for _id, b in rows]
     vecs = embed.embed_texts(texts)
     return [

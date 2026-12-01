@@ -37,6 +37,16 @@ What it does to the record:
               The column is left out of the id hash — adding a payload column
               otherwise re-mints every note id (CONTRIBUTING), and a reviewer's
               verdict changing is not the note changing.
+
+  spans       A page can hold several voices (ADR-0036). A page that carries
+              block labels (`> [!<owner>]`, `[!claude]`, `[!quote]` …), and
+              every mixed page, is cut into `t1_span` rows: one per block, each
+              with a voice and its own grounds. Its note row is still written —
+              same payload, same id — but no longer grounds: what derivation
+              may read of it is its grounding spans, and those are only ever
+              the owner's (on a mixed or ai page, only once verified verbatim
+              against his own words). `min_body_chars` counts those characters
+              alone. An unlabeled human or ai page is untouched by all of this.
 """
 from __future__ import annotations
 
@@ -48,6 +58,7 @@ from pathlib import Path
 from .. import config
 from ..provenance import Row, stable_id
 from ..scripts_impl import fetch_notion_writing as fnw
+from . import voice
 
 SOURCE = "notion-writing"
 
@@ -99,7 +110,41 @@ def _envelope(verdict: str) -> tuple[str, bool]:
     return ("machine", False) if verdict == "ai" else ("human", True)
 
 
+# The spans the last `overlay` cut, for the `span` zone (t1_index writes
+# `notes` first, in the same process). None until an overlay has run.
+_SPANS: list[Row] | None = None
+
+
+def spans() -> list[Row]:
+    """t1_span rows. Runs the notes index if nothing has run it yet."""
+    if _SPANS is None:
+        from .t1_index import notes
+        notes()
+    return list(_SPANS or [])
+
+
+def _span_rows(page: dict, cut: list[dict], *, note_id: str, origin_ref: str,
+               title: str, folder: str, created: str | None) -> list[Row]:
+    out = []
+    for s in cut:
+        payload = {"note_id": note_id, "page_id": page["page_id"], "title": title,
+                   "folder": folder, "authorship": page.get("authorship", ""),
+                   **{k: v for k, v in s.items() if k != "grounds"}}
+        out.append(Row(tier="t1", zone="span", source=SOURCE,
+                       author=voice.author_of(s["voice"]), payload=payload,
+                       created=created, origin_ref=origin_ref, grounds=s["grounds"],
+                       id=stable_id(SOURCE, "span", page["page_id"], s["block_id"],
+                                    s["ordinal"], s["voice"], s["text"])))
+    return out
+
+
+def _owner_chars(cut: list[dict]) -> int:
+    return sum(len(s["text"].strip()) for s in cut if s["grounds"])
+
+
 def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
+    global _SPANS
+    _SPANS = []
     cache = cache if cache is not None else load()
     if cache is None:
         return rows
@@ -126,6 +171,29 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
     gone = set(result["superseded_refs"])
     held_back = {a["page_id"] for a in result["ambiguous_pages"]}
 
+    def his_words():
+        """Where a [!owner] label on a mixed or ai page is checked: his chat
+        turns, his vault notes, and human pages (their owner spans only, when
+        labeled). Nothing whose verdict is mixed, ai or unreviewed."""
+        yield from voice.chat_turns()
+        for r in rows:
+            if r.zone != "note" or not r.grounds or r.author != "human":
+                continue
+            pg = by_id.get(adopted.get(r.origin_ref, ""))
+            if pg is None or (pg.get("authorship") == "human"
+                              and not voice.labeled(pg.get("blocks"))):
+                yield r.payload.get("body", "")
+        for p in pages:
+            if "body" not in p or p.get("authorship") != "human":
+                continue
+            if voice.labeled(p.get("blocks")):
+                yield from (s["text"] for s in voice.page_spans(p, "human") if s["grounds"])
+            else:
+                yield p["body"]
+
+    verify = voice.Verifier(his_words)
+    span_rows: list[Row] = []
+
     out: list[Row] = []
     for r in rows:
         if r.origin_ref in gone:
@@ -146,22 +214,46 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
             payload["body"] = page["body"]
         author, grounds = _envelope(payload["authorship"]) if payload["authorship"] \
             else (r.author, r.grounds)
-        out.append(_rebuild(r, payload, author=author, grounds=grounds))
+        has_body = bool(page and "body" in page)
+        cut = voice.page_spans(page, payload["authorship"], verify) if has_body else []
+        if has_body and voice.spanned(page, payload["authorship"]):
+            grounds = False        # the spans say what of it is his
+        new = _rebuild(r, payload, author=author, grounds=grounds)
+        out.append(new)
+        span_rows += _span_rows(page, cut, note_id=new.id, origin_ref=new.origin_ref,
+                                title=payload.get("title", ""),
+                                folder=payload.get("folder", ""), created=new.created)
 
     taken = set(result["map"]) | held_back
     for p in sorted(pages, key=lambda p: p["page_id"]):
         if p["page_id"] in taken or "body" not in p:
             continue
-        if p.get("body_chars", len(p["body"])) < min_chars or fnw.under(p, exclude):
+        if fnw.under(p, exclude):
             continue
+        cut = voice.page_spans(p, p["authorship"], verify)
+        is_spanned = voice.spanned(p, p["authorship"])
         is_archive = p.get("database") in archive
+        folder = p.get("folder", "") if is_archive else ""
+        created = (p.get("created") or "")[:10] or None
+        size = _owner_chars(cut) if is_spanned else p.get("body_chars", len(p["body"]))
+        if size < min_chars:
+            # Not writing — or, for a spanned page, not enough of it his. Its
+            # spans are still kept, and none of them grounds.
+            for s_ in cut:
+                if s_["grounds"]:
+                    s_["grounds"], s_["flag"] = False, "page under min_body_chars"
+            span_rows += _span_rows(p, cut, note_id="", origin_ref=f"raw/notion-writing/{p['page_id']}",
+                                    title=p.get("title", ""), folder=folder, created=created)
+            continue
         author, grounds = _envelope(p["authorship"])
+        if is_spanned:
+            grounds = False
         payload = {
             "title": p.get("title", ""),
             "note_type": "raw",
             "voice": "",
             "facet": "",
-            "folder": p.get("folder", "") if is_archive else "",
+            "folder": folder,
             "uuid": p["page_id"],
             "body": p["body"],
             "authorship": p["authorship"],
@@ -173,10 +265,14 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
             # Which Notion property dated the row ("" = page creation time).
             "dated_by": p.get("dated_by", ""),
         }
-        out.append(Row(tier="t1", zone="note", source=SOURCE, author=author,
-                       payload=payload, created=(p.get("created") or "")[:10] or None,
-                       origin_ref=f"raw/notion-writing/{p['page_id']}",
-                       grounds=grounds, id=note_id(SOURCE, payload)))
+        new = Row(tier="t1", zone="note", source=SOURCE, author=author,
+                  payload=payload, created=created,
+                  origin_ref=f"raw/notion-writing/{p['page_id']}",
+                  grounds=grounds, id=note_id(SOURCE, payload))
+        out.append(new)
+        span_rows += _span_rows(p, cut, note_id=new.id, origin_ref=new.origin_ref,
+                                title=payload["title"], folder=folder, created=created)
+    _SPANS = span_rows
     return out
 
 
