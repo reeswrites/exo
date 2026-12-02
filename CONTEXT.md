@@ -82,8 +82,9 @@ verdict is only the default for blocks that carry no label.
 One block of a Notion page, with everything nested under it, as a row of
 `t1_span`. The unit of authorship once a page holds more than one voice: a page
 with any label, and every mixed page, grounds only through its spans, and only
-the owner's spans ground. A page with no labels has no spans and reads as it
-always did.
+the owner's spans ground. Such a page is still listed and findable as a note,
+marked `mixed` wherever it is shown, and never quoted as his. A page with no
+labels has no spans and reads as it always did.
 
 ### unknown
 A span nobody can attribute: an unlabeled block on a mixed page, a marker the

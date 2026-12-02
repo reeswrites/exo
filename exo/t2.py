@@ -24,7 +24,7 @@ import hashlib
 import re
 
 from . import config, embed, io
-from .api import read_source
+from .api import read, read_source
 from .provenance import Row
 
 
@@ -242,6 +242,20 @@ def embed_notes() -> list[Row]:
             "WHERE note_id <> '' AND text <> '' GROUP BY note_id")
         if extra:
             rows = sorted(list(rows) + list(extra), key=lambda r: r[0])
+    # A page the owner wrote WITH Claude, nothing of it verified his, is listed
+    # but never grounds (ADR-0036, "Listed, not grounding"). With no grounding
+    # span it would have no vector, and search could never find it. So it is
+    # embedded from its whole body: the one place a non-grounding row is read,
+    # through `read` rather than `read_source`, and only to be FOUND. The vector
+    # is t2 and grounds nothing; the sidecar marks the hit `grounds: false` and
+    # the read surface never quotes such a note as the owner's (worker
+    # tools.js). author = 'human' keeps ai pages out: they were never findable.
+    have = {r[0] for r in rows}
+    listed = list({r[0]: r for r in read(
+        "SELECT id, body FROM t1_notes WHERE NOT grounds AND author = 'human' "
+        "AND body <> '' ORDER BY id") if r[0] not in have}.values())
+    if listed:
+        rows = sorted(list(rows) + listed, key=lambda r: r[0])
     texts = [(b or "")[:2000] for _id, b in rows]
     vecs = embed.embed_texts(texts)
     return [

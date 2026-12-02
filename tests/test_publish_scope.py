@@ -390,3 +390,34 @@ def test_notes_and_their_atoms_carry_the_notion_page_in_the_sidecar(tmp_path, mo
     assert rows["n1"]["notion_id"] == "p1" and "notion_id" not in rows["n2"]
     assert rows["a1"]["notion_id"] == "p1", "an atom inherits its note's page"
     assert "notion_id" not in rows["a2"]
+
+
+def test_a_note_that_does_not_ground_is_marked_in_the_sidecar(tmp_path, monkeypatch):
+    """A listed Mixed page (ADR-0036, "Listed, not grounding") is findable, but
+    the read surface must never quote its body as the owner's. The mark rides on
+    the note's vector and on its atoms', only where false; an older t1_notes with
+    no `grounds` column marks nothing."""
+    import duckdb
+    monkeypatch.setattr(publish_cf.config, "SERVE", tmp_path)
+    con = duckdb.connect(":memory:")
+    for z, ids in (("t2_note_vec", ("n1", "n2")), ("t2_atom_vec", ("a1", "a2"))):
+        con.execute(f"""COPY (SELECT * FROM (VALUES ('{ids[0]}', [1.0, 0.0]::FLOAT[]), ('{ids[1]}', [0.0, 1.0]::FLOAT[]))
+                        t(id, vec)) TO '{tmp_path}/{z}.parquet' (FORMAT parquet)""")
+    con.execute(f"""COPY (SELECT * FROM (VALUES ('a1', 'his span', 'r1'), ('a2', 'another', 'r2'))
+                    t(id, text, origin_ref)) TO '{tmp_path}/t2_atom.parquet' (FORMAT parquet)""")
+
+    def build(notes_sql):
+        con.execute(f"COPY ({notes_sql}) TO '{tmp_path}/t1_notes.parquet' (FORMAT parquet)")
+        out = tmp_path / "cf"
+        out.mkdir(exist_ok=True)
+        publish_cf._emit_vectors(con, out, partial=False)
+        return {r["id"]: r for r in json.loads((out / "vectors.json").read_text())["rows"]}
+
+    rows = build("""SELECT * FROM (VALUES ('n1', 'Mixed', 'r1', 'p1', false), ('n2', 'His', 'r2', 'p2', true))
+                    t(id, title, origin_ref, notion_id, grounds)""")
+    assert rows["n1"]["note_grounds"] is False and "note_grounds" not in rows["n2"]
+    assert rows["a1"]["note_grounds"] is False, "an atom of a Mixed note says so"
+    assert "note_grounds" not in rows["a2"]
+    old = build("""SELECT * FROM (VALUES ('n1', 'Mixed', 'r1', 'p1'), ('n2', 'His', 'r2', 'p2'))
+                   t(id, title, origin_ref, notion_id)""")
+    assert all("note_grounds" not in r for r in old.values())

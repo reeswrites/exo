@@ -463,6 +463,15 @@ const MUSIC_WINDOW_ARTISTS = `
  * to bulk-extract with. That property lives here now, in one place, rather than
  * being restated wherever someone needs a whole document.
  */
+// A note that does not ground (ADR-0036): a Mixed page, or one with [!claude]
+// blocks. It is listed and findable, but its body is not the owner's words.
+// The vector sidecar marks such a hit, and its atoms, `note_grounds: false`.
+// Everywhere a tool would quote a note body AS the owner's, such a note is
+// either labelled with this or left out; its atoms are verified spans of his
+// and stay quotable.
+export const NOT_HIS = "mixed: this note holds Claude's words beside the owner's, unverified as theirs — never quote it as the owner's";
+const notHis = (h) => h?.note_grounds === false;
+
 async function readOne(env, { topic, kind, table, key, select, missing, onClip }) {
   const [hit] = await search(env, topic, { k: 1, kind });
   if (!hit) return { rows: [], note: `no ${missing} matched` };
@@ -479,9 +488,12 @@ async function readOne(env, { topic, kind, table, key, select, missing, onClip }
   const budget = MAX_BYTES - envelope - 200;
   const clipped = full.length > budget;
 
+  const mixed = notHis(hit);
+  const notes = [clipped ? onClip(row, budget, full.length) : null, mixed ? NOT_HIS : null].filter(Boolean);
   return {
-    rows: [{ ...row, match_score: hit.score, body: clipped ? full.slice(0, budget) : full }],
-    ...(clipped ? { note: onClip(row, budget, full.length) } : {}),
+    rows: [{ ...row, match_score: hit.score, ...(mixed ? { voice: "mixed" } : {}),
+             body: clipped ? full.slice(0, budget) : full }],
+    ...(notes.length ? { note: notes.join("; ") } : {}),
   };
 }
 
@@ -919,12 +931,14 @@ export const TOOLS = {
           const n = a && notes.get(a.origin_ref);
           if (!a) continue;
           key = `note:${a.origin_ref}`; text = a.text;
+          // The atom is a verified span of his; the note around it may not be.
           src = { kind: "draft", title: n?.title ?? h.label, date: n?.created || null,
-                  notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null, body: n?.body ?? a.text };
+                  notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null,
+                  body: notHis(h) ? a.text : (n?.body ?? a.text) };
           candidates.push({ key, kind: "span", text, date: src.date, similarity: h.score, title: src.title });
         } else if (h.kind === "note") {
           const n = notes.get(h.ref);
-          if (!n) continue;
+          if (!n || notHis(h)) continue;   // `notes` is quoted as theirs
           key = `note:${h.ref}`; text = null;
           src = { kind: "draft", title: n.title, date: n.created || null, notion_id: n.notion_id || null,
                   link: n.link || null, body: n.body };
@@ -1170,7 +1184,7 @@ export const TOOLS = {
             similarity: h.score, via: h.via });
         } else if (h.kind === "note") {
           const n = notes.get(h.ref);
-          if (!n) continue;
+          if (!n || notHis(h)) continue;   // an excerpt is quoted as theirs
           candidates.push({ key: `note:${h.ref}`, kind: "note", title: n.title, text: n.body,
             date: n.created || null, notion_id: n.notion_id || null, link: n.link || null,
             similarity: h.score, via: h.via });
@@ -1229,6 +1243,7 @@ export const TOOLS = {
           score: h.score,
           ...(h.kind === "post" ? postUrl(env, h.ref) : {}),
           ...(h.notion_id ? { notion_id: h.notion_id } : {}),
+          ...(h.kind === "note" && notHis(h) ? { voice: "mixed" } : {}),
         }))
       );
     },
@@ -1275,8 +1290,11 @@ export const TOOLS = {
       }
       const hits = await search(env, topic, { k: probe(ctx), kind: "note" });
       // `link` is set only on Chat digests: the claude.ai chat behind the note.
-      return cap(hits.map((h) => ({ title: h.label, score: h.score,
-        ...(h.link ? { link: h.link } : {}), ...(h.notion_id ? { notion_id: h.notion_id } : {}) })));
+      const out = cap(hits.map((h) => ({ title: h.label, score: h.score,
+        ...(h.link ? { link: h.link } : {}), ...(h.notion_id ? { notion_id: h.notion_id } : {}),
+        ...(notHis(h) ? { voice: "mixed" } : {}) })));
+      if (hits.some(notHis)) out.note = [out.note, `voice ${NOT_HIS}`].filter(Boolean).join(" · ");
+      return out;
     },
   },
 

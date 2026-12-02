@@ -1,6 +1,6 @@
 # ADR-0036 — A page can hold several voices; the block span is the unit of authorship
 
-Date: 2026-12-01 · Status: accepted
+Date: 2026-12-01 · Status: accepted · amended 2026-12-01 ("Listed, not grounding")
 
 ## Context
 
@@ -99,19 +99,49 @@ transcripts database and its nightly writer.
   asking "did he say this", not a derivation reading chat as source. T1 runs
   after `exo chatindex` wrote the zone. Where the zone is absent, nothing
   verifies against chat, and the label stays `unknown`: fail safe.
-- Mixed pages leave the grounding corpus. A mixed page that is new to the
-  record (not adopted onto a vault note) also leaves `t1_notes`, since it has
-  no characters of his to count; its text stays in `t1_span`. An adopted mixed
-  note keeps its row, with `grounds = false`.
+- Mixed pages leave the grounding corpus, but stay listed: every mixed page
+  keeps its `t1_notes` row, with `grounds = false`. *(As first shipped, a
+  mixed page new to the record left `t1_notes` too — see "Listed, not
+  grounding" below.)*
 - A block moved out of its labeled quote in Notion loses its label and, on a
   mixed page, turns `unknown`. That fails safe, and quietly; counting unknown
   spans per page is a cheap follow-up check.
 - `unreviewed` pages keep grounding in full when unlabeled. Whether they
   should is open, and deliberately not changed here.
-- `notes_on full:true` reads `t1_notes` without an author or grounds filter, so
-  until the tools change it can still return a mixed page adopted from the
-  vault. The tools PR closes that.
+- `notes_on full:true` reads `t1_notes` without an author or grounds filter.
+  Since "Listed, not grounding" it labels a non-grounding note `voice: mixed`
+  and says never to quote it as his; filtering by voice is still later work.
 - The cache roughly doubles: every block's plain text sits beside the body.
+
+## Listed, not grounding — 2026-12-01
+
+The first live run after this shipped took the served `t1_notes` from 3,234 to
+2,741 and `t2_atom` from 20,160 to 18,103. Every one of the 493 was a page whose
+verdict is mixed: 386 Kairos Chat digests marked Mixed in Notion, 120 Research
+Log pages (`mixed_paths`), 3 others. None carries a label, so none has a
+character of his verified, so each counted zero toward `min_body_chars` and
+left `t1_notes` outright. No unlabeled human, ai or unreviewed page moved.
+
+That was harsher than meant. The owner's call (2026-12-01): **a mixed page stays
+listed but never grounds.**
+
+- **Listed.** Whether a page is a note at all is decided on its whole body
+  against `min_body_chars`, as for any page. Whether its spans ground is still
+  decided on his verified characters alone.
+- **Findable.** Search is by vector only, and a mixed page with nothing of his
+  verified has no grounding span to embed. So `embed_notes` embeds such a note
+  (`grounds = false`, `author = human`) from its whole body. It reads that row
+  through `read`, not `read_source`: the one place a non-grounding row feeds a
+  t2 producer, and only to be FOUND. The vector grounds nothing, and atoms are
+  still cut from verified spans alone. An ai page stays unembedded, as before.
+- **Never quoted as his.** The vector sidecar marks a hit `note_grounds: false`
+  on such a note and on its atoms. The worker labels it `voice: mixed` in
+  `notes_on` (list and `full`) and `whats_relevant`, and keeps its body out of
+  `context_for`'s `notes` and `against`'s excerpts, both of which are quoted as
+  his. An atom of it is a verified span and still is.
+
+The same mark covers a human page carrying `[!claude]` blocks: its row did not
+ground either, and its body holds Claude's words.
 
 ## Alternatives
 
