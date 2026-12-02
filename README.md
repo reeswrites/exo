@@ -105,6 +105,14 @@ edges a machine suggests, never grounds and rebuilt on every derive. The
 `neighbors` tool walks both and lets a path cross at most one suggested edge;
 an edge is published only if both its ends are.
 
+**The embedder reads your words, not the markup** (ADR-0038). Every text is
+normalized before it is embedded — images become their alt text, links
+`text (domain)`, bare URLs their domain, markdown and Notion export syntax
+goes — and capped after. Only the model's input changes: stored notes and
+atoms stay exactly as written. An atom is embedded under its note's title, and
+a suggested link scores two notes by their best-matching chunks (whole note or
+any atom), so a paragraph two long notes share is found even past the cap.
+
 **`against` looks for pushback in your own record** (ADR-0033). Given a
 claim, it re-ranks what `whats_relevant` retrieves by text cues — revision,
 correction, open questions, contrast, and later notes on the same topic — and
@@ -333,6 +341,7 @@ ones:
 | [0034](docs/adr/0034-context-for-joins-what-associating-needs-and-the-owner-thinks.md) | `context_for` joins what associating needs; the owner does the thinking |
 | [0036](docs/adr/0036-a-page-can-hold-several-voices-the-block-span-is-the-unit-of-authorship.md) | a page can hold several voices; the block span is the unit of authorship |
 | [0037](docs/adr/0037-the-owners-day-is-in-the-owners-timezone.md) | the owner's day is in the owner's timezone; timestamps stay UTC |
+| [0038](docs/adr/0038-the-embedder-reads-the-words-not-the-markup.md) | the embedder reads the words, not the markup; stored text stays verbatim |
 
 ## Contributing
 

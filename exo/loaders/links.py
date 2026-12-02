@@ -38,6 +38,9 @@ SOURCE = "links"
 SUGGEST_SOURCE = "links.similar"
 
 # Similarity edges: the k nearest per node, and only at or above the floor.
+# Scored on best-matching chunks since ADR-0038, which reads higher than the
+# old whole-note cosine for the same pair; the floor is unchanged until it is
+# re-tuned against the owner's own judgments.
 # bge-small cosines between unrelated notes sit around 0.6-0.7; 0.80 is where
 # "about the same thing" starts. Both are instance-tunable under [links].
 SIMILAR_K = 5
@@ -46,6 +49,7 @@ SIMILAR_FLOOR = 0.80
 _WIKILINK = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
 _NOTION_LINK = re.compile(r"notion\.(?:so|site)/[^\s)\]>\"']*?([0-9a-f]{32})(?![0-9a-f])", re.I)
 _WS = re.compile(r"\s+")
+_PLACEHOLDER = re.compile(r"\[(?:image|embed)\]")
 
 
 def _hash_ref(ref: str) -> str:
@@ -225,43 +229,107 @@ def load() -> list[Row]:
 # ─────────────────────────────── T2 ───────────────────────────────
 
 
+def _rank(nodes: list[str], rows, *, k: int, floor: float) -> list[tuple[str, str, float]]:
+    """Each node's k best partners at or above `floor`, as (a, b, score), a < b.
+
+    `rows` yields (i, scores) — node i's score against every node. Ties break
+    on node id, so the output is a function of the input and `exo verify`
+    regenerates it exactly."""
+    import numpy as np
+
+    pairs: dict[tuple[str, str], float] = {}
+    for gi, row in rows:
+        row[gi] = -1.0
+        # Stable on the id order so equal scores resolve the same way.
+        cand = sorted((j for j in np.flatnonzero(row >= floor)),
+                      key=lambda j: (-round(float(row[j]), 6), nodes[j]))[:k]
+        for j in cand:
+            a, b = sorted((nodes[gi], nodes[j]))
+            pairs[(a, b)] = max(pairs.get((a, b), 0.0), round(float(row[j]), 4))
+    return sorted(((a, b, s) for (a, b), s in pairs.items()), key=lambda t: (t[0], t[1]))
+
+
 def similar(nodes: list[str], vecs, *, k: int = SIMILAR_K,
             floor: float = SIMILAR_FLOOR) -> list[tuple[str, str, float]]:
-    """(a, b, cosine) for each node's k nearest at or above `floor`, a < b.
+    """(a, b, cosine) for each node's k nearest at or above `floor`, a < b —
+    ONE vector per node.
 
     `vecs` are unit vectors, row i for nodes[i]. Blocked so ten thousand nodes
-    never hold a ten-thousand-square matrix. Ties break on node id, so the
-    output is a function of the input and `exo verify` regenerates it exactly.
+    never hold a ten-thousand-square matrix.
     """
     import numpy as np
 
     if len(nodes) < 2:
         return []
     m = np.asarray(vecs, dtype=np.float32)
-    pairs: dict[tuple[str, str], float] = {}
-    for start in range(0, len(nodes), 1024):
-        block = m[start:start + 1024] @ m.T
-        for i, row in enumerate(block):
-            gi = start + i
-            row[gi] = -1.0
-            # Stable on the id order so equal scores resolve the same way.
-            cand = sorted((j for j in np.flatnonzero(row >= floor)),
-                          key=lambda j: (-round(float(row[j]), 6), nodes[j]))[:k]
-            for j in cand:
-                a, b = sorted((nodes[gi], nodes[j]))
-                pairs[(a, b)] = max(pairs.get((a, b), 0.0), round(float(row[j]), 4))
-    return sorted(((a, b, s) for (a, b), s in pairs.items()), key=lambda t: (t[0], t[1]))
+
+    def rows():
+        for start in range(0, len(nodes), 1024):
+            for i, row in enumerate(m[start:start + 1024] @ m.T):
+                yield start + i, row
+    return _rank(nodes, rows(), k=k, floor=floor)
+
+
+def similar_chunks(nodes: list[str], owner: list[int], vecs, *, k: int = SIMILAR_K,
+                   floor: float = SIMILAR_FLOOR,
+                   block: int = 512) -> list[tuple[str, str, float]]:
+    """Best-matching chunks (ADR-0038): two nodes score the MAX cosine between
+    any chunk of one and any chunk of the other.
+
+    `vecs` are unit vectors, one per chunk; `owner[c]` is the index in `nodes`
+    of chunk c's node. Every node needs at least one chunk. Why max and not a
+    mean of the top few: the thing being looked for is two notes that say
+    nearly the same thing SOMEWHERE — one paragraph each, often in notes
+    otherwise about different things. A mean over several pairs dilutes exactly
+    that case back into the whole-note average this replaces. The floor and
+    the per-node k hold the noise a max lets in.
+
+    Blocked by node, so memory is `block` chunks × all chunks at a time.
+    """
+    import numpy as np
+
+    if len(nodes) < 2:
+        return []
+    own = np.asarray(owner, dtype=np.int64)
+    order = np.argsort(own, kind="stable")
+    own = own[order]
+    m = np.asarray(vecs, dtype=np.float32)[order]
+    if len(np.unique(own)) != len(nodes):
+        raise ValueError("every node needs at least one chunk")
+    starts = np.flatnonzero(np.r_[True, own[1:] != own[:-1]])      # first chunk of node i
+    ends = np.r_[starts[1:], len(own)]
+
+    def rows():
+        i = 0
+        while i < len(nodes):
+            j = i + 1                       # take whole nodes until the block is full
+            while j < len(nodes) and ends[j] - starts[i] <= block:
+                j += 1
+            lo, hi = starts[i], ends[j - 1]
+            per_chunk = np.maximum.reduceat(m[lo:hi] @ m.T, starts, axis=1)   # chunk × node
+            per_node = np.maximum.reduceat(per_chunk, starts[i:j] - lo, axis=0)  # node × node
+            for off, row in enumerate(per_node):
+                yield i + off, row
+            i = j
+    return _rank(nodes, rows(), k=k, floor=floor)
 
 
 def suggest(read_source, embed_texts) -> list[Row]:
     """t2_link: similarity edges between notes and confirmed memories.
 
-    Reads T1 only, through the wall (`read_source`), and embeds the same text
-    the note vectors do — the cache is content-addressed, so this costs no new
-    embedding for any note — rather than reading `t2_note_vec`, which would be
-    derivation reading T2. Only grounds rows are nodes here: a suggestion off a
-    Pending memory is a machine proposal about a machine proposal.
+    Reads T1 only, through the wall (`read_source`), and embeds the same
+    inputs the vector zones do — the whole note (embed.embed_input) and each
+    contextual atom (embed.atom_input) — so the content-addressed cache already
+    holds nearly all of them, rather than reading `t2_note_vec`/`t2_atom_vec`,
+    which would be derivation reading T2. Two nodes score by their
+    best-matching chunks (`similar_chunks`, ADR-0038): a note's chunks are its
+    whole-note input plus its atoms, a memory's is its text. Only grounds rows
+    are nodes here: a suggestion off a Pending memory is a machine proposal
+    about a machine proposal.
     """
+    from .. import embed
+    from ..t2 import _cut_blocks, _meaningful
+
     k = int(config.setting("links", "similar_k", SIMILAR_K))
     floor = float(config.setting("links", "similar_floor", SIMILAR_FLOOR))
     try:
@@ -277,19 +345,42 @@ def suggest(read_source, embed_texts) -> list[Row]:
                            "ORDER BY notion_id")
     except Exception:
         mems = []
-    seen: dict[str, str] = {}
+    chunks: dict[str, list[str]] = {}
     info: dict[str, tuple[str, str]] = {}
     for ref, nid, title, body in notes:
         node = note_node(ref, nid)
-        seen.setdefault(node, (body or "")[:2000])
+        if node in chunks:
+            continue
+        body = body or ""
+        title_s = (title or "").strip()
+        # The atomizer's own cut and filters, so each chunk input is one the
+        # atom pass already embedded — and then the filter again on the
+        # NORMALIZED words. An image-only span is an atom (its URL is full of
+        # words) but reads as "Title\n\n[image]": as a chunk it would pair
+        # every two notes with alike titles. A whole note that is only images
+        # or embeds reads as "[image]" and would pair with every other such
+        # note at 1.0. A note with nothing left is not a node.
+        spans = [s for s in _cut_blocks(body)
+                 if s != title_s and _meaningful(s) and _meaningful(embed.normalize(s))]
+        whole = embed.embed_input(body)
+        got = ([whole] if _PLACEHOLDER.sub("", whole).strip() else [])
+        got += [embed.atom_input(title, s) for s in spans]
+        if not got:
+            continue
+        chunks[node] = list(dict.fromkeys(got))
         info.setdefault(node, ("note", _label(title or Path(ref).stem)))
     for nid, memory in mems:
-        if nid:
-            seen.setdefault(nid, memory or "")
+        if nid and nid not in chunks:
+            chunks[nid] = [embed.embed_input(memory or "")]
             info.setdefault(nid, ("memory", _label(memory or "")))
-    nodes = sorted(seen)
+    nodes = sorted(chunks)
     if len(nodes) < 2:
         return []
-    vecs = embed_texts([seen[n] for n in nodes])
+    owner = [i for i, n in enumerate(nodes) for _ in chunks[n]]
+    texts = [t for n in nodes for t in chunks[n]]
+    vecs = embed_texts(texts)
+    import numpy as np
+    m = np.asarray(vecs, dtype=np.float32)
+    m /= (np.linalg.norm(m, axis=1, keepdims=True) + 1e-12)
     return [edge(a, b, "similar", f"cosine {s:.3f}", tier="t2", score=s, info=info)
-            for a, b, s in similar(nodes, vecs, k=k, floor=floor)]
+            for a, b, s in similar_chunks(nodes, owner, m, k=k, floor=floor)]

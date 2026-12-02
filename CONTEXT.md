@@ -62,6 +62,14 @@ summarise a public post back to the person who wrote it.
 What a machine concluded: atoms, vectors, affinities. Regenerable by definition —
 losing it costs a rebuild, not a fact.
 
+### embedding input
+The string the model reads for a text — never stored, never shown (ADR-0038).
+Normalized (images → alt text or `[image]`, links → `text (domain)`, bare URLs
+→ domain, markdown and Notion syntax dropped) and then capped. An atom's
+embedding input is **contextual**: its note's title, a blank line, the atom.
+The stored body and atom stay verbatim. BGE's query instruction belongs only
+on a short search query, never on corpus text or a note ↔ note comparison.
+
 ### the wall
 The rule that derivation reads T0 and T1 but never T2. Machine output cannot
 become machine input, so T2 can always be rebuilt from ground truth. Not a
@@ -141,7 +149,8 @@ current.
 An edge between two notes or memories, in one of two tiers that never blur
 (ADR-0032). A **t1 link** is one you made — a Notion relation, a `[[wiki]]`
 link, a Supersedes, a suggestion you accepted. A **t2 link** is one a machine
-suggests because two texts read alike: never grounds, and a path through the
+suggests because two texts read alike — scored on their best-matching chunks,
+whole note or any atom (ADR-0038): never grounds, and a path through the
 graph may cross at most one. An edge leaves this machine only if both its ends do.
 
 ### pushback
