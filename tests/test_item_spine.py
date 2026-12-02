@@ -164,9 +164,10 @@ def test_habit_glance_window_covers_today(items_dir, monkeypatch):
     today at all. Kairos reads that file. This asserts the freshly built window
     contains today, on whatever day it runs.
 
-    "Today" is the user's LOCAL day (Kairos is a local planner). The clock is
+    "Today" is the owner's day, in the owner's zone (ADR-0037). The clock is
     frozen at 11:30 pm US-Eastern, when the UTC date is already tomorrow, so a
-    UTC-derived "today" fails here deterministically, at any real hour."""
+    UTC-derived "today" fails here deterministically, at any real hour — and the
+    zone is configured, so it holds on a UTC-zoned CI runner too."""
     eastern = timezone(timedelta(hours=-5))
     frozen = datetime(2026, 12, 1, 23, 30, tzinfo=eastern)  # = 2026-12-02 04:30 UTC
 
@@ -176,6 +177,7 @@ def test_habit_glance_window_covers_today(items_dir, monkeypatch):
             return frozen.astimezone(tz) if tz is not None else frozen.replace(tzinfo=None)
 
     monkeypatch.setattr(item, "datetime", _FrozenDatetime)
+    monkeypatch.setattr(config, "TIMEZONE", "America/New_York")
     item.create_habit("Lift", "daily", iso_now="2026-08-10T09:00:00+00:00")
     item.build_habit_glance()
     g = json.loads((items_dir / "_glance" / "habit.json").read_text())

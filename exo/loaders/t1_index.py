@@ -442,7 +442,7 @@ def items() -> list[Row]:
     from .. import item as item_mod
 
     events = item_mod._read_events()
-    today = item_mod._d(item_mod._now_iso()[:10])
+    today = item_mod._d(item_mod.owner_day())
     rows: list[Row] = []
     for fam in ("task", "habit", "slot", "constraint"):
         for path in io.markdown(config.ITEMS / fam):

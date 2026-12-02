@@ -17,6 +17,10 @@ voice = "ada"
 # something you wrote reads as yours rather than as someone else's. Match is a
 # case-insensitive substring of the link. Optional; leave it out and nothing is.
 handles = ["substack.com/@ada", "ada.example.com"]
+# Your zone (IANA name). Decides which calendar day a habit tick or a glance
+# counts for, and the clock fetched times are rendered in. Leave it out and it
+# is this machine's zone — which on a cloud runner is UTC.
+timezone = "Europe/London"
 
 [blog]
 # Only if you publish. {slug} is substituted with each post's frontmatter slug —

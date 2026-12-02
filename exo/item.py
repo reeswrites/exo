@@ -39,11 +39,21 @@ def _now_iso(iso_now: str | None = None) -> str:
     return iso_now or datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _today_local() -> str:
-    """The user's calendar day, in LOCAL time. Event timestamps stay UTC, but a
-    "today" that Kairos (a local day planner) reads must not roll over at 7 pm
-    US-Eastern just because UTC already has."""
-    return datetime.now().date().isoformat()
+def owner_day(iso_now: str | None = None) -> str:
+    """The owner's calendar day (YYYY-MM-DD) at an instant — now, by default.
+
+    Event timestamps stay UTC; a DAY is the owner's (ADR-0037). The zone is
+    `[owner] timezone` / EXO_TZ, else this machine's zone. Taking the UTC date
+    instead logs a habit ticked off at 9 pm US-Eastern under tomorrow, and the
+    machine's zone alone is still UTC on a cloud runner.
+
+    `iso_now` is an instant (what `_now_iso` produces); a naive one is read as
+    UTC, since that is the only clock the spine writes timestamps in.
+    """
+    instant = datetime.fromisoformat(_now_iso(iso_now).replace("Z", "+00:00"))
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=timezone.utc)
+    return instant.astimezone(config.owner_tz()).date().isoformat()
 
 
 def _slug(s: str) -> str:
@@ -87,7 +97,7 @@ def create_task(title: str, *, done_when: str | None = None, due: str | None = N
     """
     dirs = config.item_dirs()
     ts = _now_iso(iso_now)
-    date = ts[:10]
+    date = owner_day(ts)
     item_id = stable_id("item", "task", ts, title)
     fm: dict = {
         "id": item_id,
@@ -238,7 +248,7 @@ def build_glance() -> Path:
     """Write items/_glance/task.json — the projection Kairos reads (no DuckDB)."""
     dirs = config.item_dirs()
     payload = {
-        "generatedAt": _now_iso()[:10],
+        "generatedAt": owner_day(),
         "tasks": list_tasks(),
     }
     out = dirs["glance"] / "task.json"
@@ -368,7 +378,7 @@ def create_habit(title: str, cadence, *, block_minutes: int | None = None,
     """
     dirs = config.item_dirs()
     ts = _now_iso(iso_now)
-    date = ts[:10]
+    date = owner_day(ts)
     hid = item_id or stable_id("item", "habit", ts, title)
     fm: dict = {
         "id": hid,
@@ -399,7 +409,7 @@ def complete_habit(item_id: str, date: str | None = None, *, iso_now: str | None
     ever changes — Type B has no terminal done. Refreshes the habit glance."""
     if item_id not in _habits_by_id():
         raise KeyError(f"no habit {item_id!r}")
-    day = (date or _now_iso(iso_now))[:10]
+    day = date[:10] if date else owner_day(iso_now)
     for e in _read_events():  # dedup: one completion per day
         if e.get("id") == item_id and e.get("event") == "done" and e.get("date") == day:
             return e
@@ -409,9 +419,9 @@ def complete_habit(item_id: str, date: str | None = None, *, iso_now: str | None
 
 
 def list_habits(as_of: str | None = None) -> list[dict]:
-    """Habits with folded streak (as of today)."""
+    """Habits with folded streak, as of the owner's today unless `as_of` is given."""
     events = _read_events()
-    ref = _d(as_of or _now_iso()[:10])
+    ref = _d(as_of or owner_day())
     out = []
     for hid, fm in _habits_by_id().items():
         done = _done_dates(hid, events)
@@ -432,7 +442,7 @@ def build_habit_glance(from_date: str | None = None, horizon: int = 7) -> Path:
     """Write items/_glance/habit.json in Kairos's week-shape (Type B rail). Same
     fields habits/glance.ts emitted, so Kairos reads one file, unchanged in shape."""
     dirs = config.item_dirs()
-    frm = from_date or _today_local()
+    frm = from_date or owner_day()
     start = _d(frm)
     events = _read_events()
     habits = _habits_by_id()
@@ -489,7 +499,7 @@ def create_slot(title: str, pile: str, *, slot_date: str | None = None,
     """Create a slot to fill from `pile` under `constraints` (hard filters)."""
     dirs = config.item_dirs()
     ts = _now_iso(iso_now)
-    date = ts[:10]
+    date = owner_day(ts)
     sid = item_id or stable_id("item", "slot", ts, title)
     fm: dict = {
         "id": sid,
@@ -524,7 +534,7 @@ def create_constraint(rule: str, *, severity: str = "hard", scope: str = "*",
     `scope` names the pile it applies to ('*' = every pile)."""
     dirs = config.item_dirs()
     ts = _now_iso(iso_now)
-    date = ts[:10]
+    date = owner_day(ts)
     cid = item_id or stable_id("item", "constraint", rule, scope)
     fm: dict = {
         "id": cid,
@@ -552,7 +562,7 @@ def fill_slot(slot_id: str, ref: str, *, ref_kind: str = "recipe",
     kept (history); the latest is `filled_with`."""
     if slot_id not in _slots_by_id():
         raise KeyError(f"no slot {slot_id!r}")
-    day = (date or _now_iso(iso_now))[:10]
+    day = date[:10] if date else owner_day(iso_now)
     rec = append_event(slot_id, "pick", iso_now=iso_now, date=day, ref=ref, ref_kind=ref_kind)
     build_slot_glance()
     return rec
@@ -643,7 +653,7 @@ def build_slot_glance() -> Path:
     events = _read_events()
     picks = [e for e in events if e.get("event") == "pick"]
     payload = {
-        "generatedAt": _now_iso()[:10],
+        "generatedAt": owner_day(),
         "slots": list_slots(),
         "constraints": active_constraints(),
         "picks": [{"slot": e.get("id"), "ref": e.get("ref"), "ref_kind": e.get("ref_kind"),

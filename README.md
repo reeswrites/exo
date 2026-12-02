@@ -188,6 +188,21 @@ loader belongs in your instance if its input is a **place**: your city's venue
 calendars, your sibling repos, your blog. The test is not how specific the code
 is; it is whether a stranger could hold that input at all.
 
+### Your day
+
+Habits, slots and glances count by the calendar day you are on, not the UTC
+date. Tell the instance your zone in `exo.toml` (or `EXO_TZ`, which wins):
+
+```toml
+[owner]
+timezone = "America/New_York"   # any IANA zone name
+```
+
+Unset, the day is this machine's zone — fine on a laptop, wrong on a cloud
+runner, whose zone is UTC. Event timestamps are always UTC; only the day moves
+([ADR-0037](docs/adr/0037-the-owners-day-is-in-the-owners-timezone.md)). The
+same setting pins the clock fetchers render scrobble and check-in times in.
+
 ## Start
 
 ```bash
@@ -314,6 +329,7 @@ ones:
 | [0033](docs/adr/0033-against-looks-for-pushback-and-the-agent-judges-it.md) | `against` looks for pushback in the record, and the agent judges it |
 | [0034](docs/adr/0034-context-for-joins-what-associating-needs-and-the-owner-thinks.md) | `context_for` joins what associating needs; the owner does the thinking |
 | [0036](docs/adr/0036-a-page-can-hold-several-voices-the-block-span-is-the-unit-of-authorship.md) | a page can hold several voices; the block span is the unit of authorship |
+| [0037](docs/adr/0037-the-owners-day-is-in-the-owners-timezone.md) | the owner's day is in the owner's timezone; timestamps stay UTC |
 
 ## Contributing
 
