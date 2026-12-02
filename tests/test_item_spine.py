@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date as _date
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -156,17 +156,30 @@ def test_habit_glance_shape_and_loader(items_dir):
     assert r.payload["streak"] == "11"
 
 
-def test_habit_glance_window_covers_today(items_dir):
+def test_habit_glance_window_covers_today(items_dir, monkeypatch):
     """The habit glance is the one projection that WINDOWS on now, so it is only
     correct while it is fresh — and nothing rebuilt it on a schedule. In
     production items/_glance/habit.json sat nine days old, covering a week that
     had already ended, with isToday marking a Monday long past and no entry for
     today at all. Kairos reads that file. This asserts the freshly built window
-    contains today, on whatever day it runs."""
+    contains today, on whatever day it runs.
+
+    "Today" is the user's LOCAL day (Kairos is a local planner). The clock is
+    frozen at 11:30 pm US-Eastern, when the UTC date is already tomorrow, so a
+    UTC-derived "today" fails here deterministically, at any real hour."""
+    eastern = timezone(timedelta(hours=-5))
+    frozen = datetime(2026, 12, 1, 23, 30, tzinfo=eastern)  # = 2026-12-02 04:30 UTC
+
+    class _FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return frozen.astimezone(tz) if tz is not None else frozen.replace(tzinfo=None)
+
+    monkeypatch.setattr(item, "datetime", _FrozenDatetime)
     item.create_habit("Lift", "daily", iso_now="2026-08-10T09:00:00+00:00")
     item.build_habit_glance()
     g = json.loads((items_dir / "_glance" / "habit.json").read_text())
-    today = _date.today().isoformat()
+    today = "2026-12-01"
     assert g["generatedAt"] == today
     assert any(d["date"] == today and d["isToday"] for d in g["week"])
 

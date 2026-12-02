@@ -39,6 +39,13 @@ def _now_iso(iso_now: str | None = None) -> str:
     return iso_now or datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _today_local() -> str:
+    """The user's calendar day, in LOCAL time. Event timestamps stay UTC, but a
+    "today" that Kairos (a local day planner) reads must not roll over at 7 pm
+    US-Eastern just because UTC already has."""
+    return datetime.now().date().isoformat()
+
+
 def _slug(s: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (s or "task").lower()).strip("-")[:50]
     return s or "task"
@@ -425,7 +432,7 @@ def build_habit_glance(from_date: str | None = None, horizon: int = 7) -> Path:
     """Write items/_glance/habit.json in Kairos's week-shape (Type B rail). Same
     fields habits/glance.ts emitted, so Kairos reads one file, unchanged in shape."""
     dirs = config.item_dirs()
-    frm = from_date or _now_iso()[:10]
+    frm = from_date or _today_local()
     start = _d(frm)
     events = _read_events()
     habits = _habits_by_id()
