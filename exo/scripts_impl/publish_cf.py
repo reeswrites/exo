@@ -551,6 +551,19 @@ def _emit_vectors(con, out, *, partial: bool) -> dict:
                                    FROM read_parquet('{notes_pq}') GROUP BY origin_ref) n
                         ON n.origin_ref = j.origin_ref""" if has_nid else "")
         nid = "n.notion_id" if has_nid else "''"
+        # Whether the note behind a hit grounds. A note that does not — a Mixed
+        # page, or one carrying [!claude] blocks (ADR-0036) — is listed and
+        # findable, but its body is not the owner's words, so the read surface
+        # must never quote it as theirs. Its verified spans (the atoms cut from
+        # it) still are. Marked only where false, on notes and on the atoms of
+        # such a note; absent on older bundles, where every served note grounded.
+        has_g = has_nid and "grounds" in {
+            c for (c, *_) in con.execute(
+                f"DESCRIBE SELECT * FROM read_parquet('{notes_pq}')").fetchall()}
+        g_join = (f"""LEFT JOIN (SELECT origin_ref, bool_or(grounds) AS g
+                                 FROM read_parquet('{notes_pq}') GROUP BY origin_ref) g
+                      ON g.origin_ref = j.origin_ref""" if has_g else "")
+        g = "COALESCE(g.g, TRUE)" if has_g else "TRUE"
         rows = con.execute(f"""
             WITH j AS (
                 SELECT id,
@@ -561,17 +574,18 @@ def _emit_vectors(con, out, *, partial: bool) -> dict:
                 GROUP BY id
             )
             SELECT v.id, COALESCE(j.label, ''), COALESCE(j.origin_ref, ''),
-                   COALESCE(j.link, ''), COALESCE({nid}, ''), v.vec
+                   COALESCE(j.link, ''), COALESCE({nid}, ''), {g}, v.vec
             FROM read_parquet('{parquet}') v
             LEFT JOIN j ON j.id = v.id
             {nid_join}
+            {g_join}
         """).fetchall()
         if len(rows) != n_in:
             raise SystemExit(
                 f"publish-cf: {kind} join changed row count {n_in} -> {len(rows)}. "
                 "A non-unique join key would corrupt the vector blob; refusing."
             )
-        for vid, label_val, ref, link_val, nid_val, vec in rows:
+        for vid, label_val, ref, link_val, nid_val, grounds_val, vec in rows:
             if dim is None:
                 dim = len(vec)
             elif len(vec) != dim:
@@ -586,6 +600,7 @@ def _emit_vectors(con, out, *, partial: bool) -> dict:
                 # every cold isolate parses for nothing.
                 **({"link": link_val} if link_val else {}),
                 **({"notion_id": nid_val} if nid_val else {}),
+                **({"note_grounds": False} if not grounds_val else {}),
             })
 
     if partial and missing:

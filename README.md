@@ -81,7 +81,9 @@ into `t1_span` rows — one per block, each with its voice — and grounds only
 through the owner's spans; on a mixed or ai page an owner label counts only once
 its words are found verbatim in his chat turns or human pages. Unlabeled blocks
 take the page verdict: his on a human page, Claude's on an ai page, `unknown`
-(never his) on a mixed page. A page with no labels reads exactly as before.
+(never his) on a mixed page. A mixed page stays listed and searchable, marked
+`mixed`, but never grounds and is never quoted as yours. A page with no labels
+reads exactly as before.
 `t1_span` is held until you declare otherwise.
 
 **Standing memories are a zone of their own** (ADR-0030). One fact, preference

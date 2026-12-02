@@ -163,7 +163,7 @@ def test_a_labeled_human_page_grounds_only_through_its_spans():
 def test_an_unlabeled_mixed_page_never_grounds():
     p = page("m", [blk("paragraph", LONG), blk("paragraph", LONG)], path="Home/Research Log")
     by, spans = overlay(p)
-    assert "m" not in by               # no characters of his: not writing
+    assert "m" in by and by["m"].grounds is False   # listed, never grounding
     assert {(s.payload["voice"], s.grounds) for s in spans} == {("unknown", False)}
     assert all(s.payload["flag"] == "unlabeled on a mixed page" for s in spans)
 
@@ -245,13 +245,32 @@ def test_an_owner_label_on_a_human_page_is_simply_his():
 # ─────────────────────────────── min_body_chars ───────────────────────────────
 
 
-def test_min_body_chars_counts_only_his_characters_on_a_spanned_page():
+def test_min_body_chars_counts_only_his_characters_toward_grounding():
+    """400+ characters, under 20 of them his: nothing of it grounds. But the page
+    is still writing, so it stays LISTED — a note row that never grounds."""
     short = "a short note of his"
     tree = [blk("paragraph", short), blk("quote", f"[!claude]\n{CLAUDE_TEXT * 3}")]
     by, spans = overlay(page("h", tree))
-    assert "h" not in by               # 400+ characters, under 20 of them his
+    assert "h" in by and by["h"].grounds is False
     assert not any(s.grounds for s in spans)
     assert spans[0].payload["flag"] == "page under min_body_chars"
+
+
+def test_a_mixed_page_with_nothing_of_his_verified_stays_listed():
+    """The 2026-12-01 live run dropped 509 Mixed pages from t1_notes outright:
+    no labels, so no verified words of his, so zero characters toward the
+    minimum. Listed, not grounding, is what was meant."""
+    p = page("m", [blk("paragraph", LONG)], path="Home/Research Log")
+    by, spans = overlay(p)
+    assert "m" in by and by["m"].grounds is False
+    assert by["m"].payload["authorship"] == "mixed"
+    assert spans and not any(s.grounds for s in spans)
+
+
+def test_a_page_too_short_to_be_writing_is_still_not_listed():
+    tree = [blk("paragraph", "tiny"), blk("quote", "[!claude]\nalso tiny")]
+    by, _ = overlay(page("h", tree))
+    assert "h" not in by
 
 
 def test_enough_of_his_words_makes_a_spanned_page_writing():
@@ -360,3 +379,32 @@ def test_an_owner_label_on_an_unreviewed_page_is_checked_not_trusted():
     assert (cut[1]["voice"], cut[1]["grounds"]) == (OWNER, True)
     ok = voice.page_spans(page("u", tree), "unreviewed", verify=lambda _t: True)
     assert (ok[0]["voice"], ok[0]["verified"], ok[0]["grounds"]) == (OWNER, True, True)
+
+
+# ─────────────────────────────── findable, not grounding ───────────────────────────────
+
+
+def test_a_listed_mixed_note_gets_a_search_vector_from_its_whole_body(monkeypatch):
+    """With nothing of his verified there is no grounding span to embed, and
+    search is by vector alone, so a listed Mixed page would be unfindable. It is
+    embedded from its body, read through `read` (the vector grounds nothing);
+    a note with a grounding span keeps the span's vector; an ai page, still
+    never findable, gets none."""
+    from exo import t2
+    source = {"t1_notes": [("g1", "his note")],
+              "t1_span": [("s1", "his verified span")]}
+    monkeypatch.setattr(t2, "_ready", lambda *a: True)
+    monkeypatch.setattr(t2, "read_source", lambda sql, *a: list(
+        source["t1_span"] if "t1_span" in sql else source["t1_notes"]))
+    seen_sql = []
+
+    def read(sql, *a):
+        seen_sql.append(sql)
+        return [("m1", "Claude's words and his"), ("s1", "whole mixed body"), ("m1", "a version")]
+    monkeypatch.setattr(t2, "read", read)
+    monkeypatch.setattr(t2.embed, "embed_texts", lambda texts: [[float(len(t))] for t in texts])
+    rows = {r.id: r for r in t2.embed_notes()}
+    assert set(rows) == {"g1", "s1", "m1"}
+    assert rows["s1"].payload["vec"] == [float(len("his verified span"))], "spans win"
+    assert all(r.grounds is False for r in rows.values())
+    assert "NOT grounds" in seen_sql[0] and "author = 'human'" in seen_sql[0]

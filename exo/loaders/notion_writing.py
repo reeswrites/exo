@@ -45,8 +45,12 @@ What it does to the record:
               same payload, same id — but no longer grounds: what derivation
               may read of it is its grounding spans, and those are only ever
               the owner's (on a mixed or ai page, only once verified verbatim
-              against his own words). `min_body_chars` counts those characters
-              alone. An unlabeled human or ai page is untouched by all of this.
+              against his own words). Whether the page is LISTED is decided on
+              its whole body against `min_body_chars`, as for any page; whether
+              its spans GROUND, on the owner's characters alone. So a Mixed page
+              with nothing of his verified stays a note row — findable, never
+              grounding. An unlabeled human or ai page is untouched by all of
+              this.
 """
 from __future__ import annotations
 
@@ -235,13 +239,17 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
         is_archive = p.get("database") in archive
         folder = p.get("folder", "") if is_archive else ""
         created = (p.get("created") or "")[:10] or None
-        size = _owner_chars(cut) if is_spanned else p.get("body_chars", len(p["body"]))
-        if size < min_chars:
-            # Not writing — or, for a spanned page, not enough of it his. Its
-            # spans are still kept, and none of them grounds.
+        whole = p.get("body_chars", len(p["body"]))
+        if is_spanned and _owner_chars(cut) < min_chars:
+            # Not enough of it his to ground: none of its spans does. The page
+            # itself is still listed below if it is writing at all — a Mixed
+            # page is findable, it just never grounds (ADR-0036, "Listed, not
+            # grounding").
             for s_ in cut:
                 if s_["grounds"]:
                     s_["grounds"], s_["flag"] = False, "page under min_body_chars"
+        if whole < min_chars:
+            # Not writing. Its spans are still kept, and none of them grounds.
             span_rows += _span_rows(p, cut, note_id="", origin_ref=f"raw/notion-writing/{p['page_id']}",
                                     title=p.get("title", ""), folder=folder, created=created)
             continue
