@@ -151,6 +151,27 @@ STATE = _path("EXO_STATE", "paths", "state", "~/.local/state/exo")
 # existing file is never reinterpreted under a new clock.
 TIMEZONE = _env("EXO_TZ") or setting("owner", "timezone") or ""
 
+
+def owner_tz():
+    """The owner's zone as a tzinfo, or None for "this machine's zone".
+
+    The same setting also decides which calendar day the owner is on (ADR-0037):
+    a habit ticked off at 9 pm belongs to today wherever the code runs, and a
+    cloud runner's zone is UTC. Read at call time, not import time, so a test
+    or a long-lived process sees the value that is set now. An unknown name
+    fails loudly — a typo that silently fell back to UTC would move every
+    evening into tomorrow without a single error.
+    """
+    name = (TIMEZONE or "").strip()
+    if not name or name == "local":
+        return None
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as e:
+        raise ValueError(f"[owner] timezone / EXO_TZ = {name!r} is not an IANA zone "
+                         f"(e.g. \"America/New_York\")") from e
+
 SECRETS = Path.home() / ".config" / "exo" / "secrets"
 ENV_FILE = SECRETS / "env"  # KEY=VALUE, mode 600, never in the repo
 LEGACY_ENV_FILE = Path.home() / ".config" / "warehouse" / "secrets" / "env"
