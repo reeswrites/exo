@@ -1276,27 +1276,37 @@ const bogus = await TOOLS.backlog.run(env, { kind: "watch" });
 ok(bogus.rows.length === 0 && !!bogus.error, "an unknown kind errors rather than returning a wrong pile");
 ok(JSON.stringify(await TOOLS.backlog.run(env, { kind: "read" })).length <= MAX_BYTES + 400, "backlog within cap");
 
-console.log("\n── summaries are reachable, not just present ──");
+console.log("\n── a thread carries the owner's words, not a summary of them (ADR-0040) ──");
+// The small-model distillation is retired. Published topics carry no summary,
+// and `thread` returns none even on a bundle published before the retirement.
+const anySummary = (await env.DB.prepare(
+  "SELECT count(*) AS n FROM t0_chat_topic WHERE COALESCE(summary, '') <> ''").bind().all())
+  .results[0]?.n ?? 0;
+ok(anySummary === 0, `no served chat topic carries a machine summary (${anySummary})`);
 const listed = (await env.DB.prepare(
-  "SELECT title, summary AS gist FROM t0_chat_topic WHERE turns >= 40").bind().all()).results;
-const full = await TOOLS.thread.run(env, { topic: listed.find((r) => r.gist)?.title || "mp3" });
-ok(!!full.rows[0].summary, "thread returns the full summary");
-ok(/not the owner's words/.test(full.rows[0].summary_is || ""), "summary is attributed as machine-written");
-ok(typeof full.rows[0].landed === "string", "the verbatim it can be checked against ships with it");
+  "SELECT title, landed FROM t0_chat_topic ORDER BY turns DESC").bind().all()).results;
+const full = await TOOLS.thread.run(env, { topic: listed[0]?.title || "mp3" });
+ok(full.rows[0] && !("summary" in full.rows[0]) && !("summary_is" in full.rows[0]),
+   "thread returns no machine summary");
+ok(typeof full.rows[0]?.landed === "string" || full.rows[0]?.landed === null,
+   "the verbatim conclusion still ships");
 
-// Searchable, not merely displayed. The gist was SELECTed and returned from the
-// first day and never appeared in a WHERE clause, so a caller could read a
-// thread's subject in one row and get zero rows asking for it by name. These
-// titles are topical where the gist is thematic — "Cafe Society and modern
-// social status" is where the owner worked through pooling — so title-only
-// matching answered "no such thread" about threads that exist.
-const threadByGist = await TOOLS.thread.run(env, { topic: "pooling" });
-ok(threadByGist.rows.length === 1, "thread resolves the same query its param always claimed to accept");
+// Searchable by what it was about, not only by its title — through the owner's
+// own closing words now that the gist is gone. A word from `landed` that the
+// title does not carry must still find the thread.
+const probeRow = listed.find((r) => (r.landed || "").split(/\W+/)
+  .some((w) => w.length > 6 && !r.title.toLowerCase().includes(w.toLowerCase())));
+if (probeRow) {
+  const word = probeRow.landed.split(/\W+/)
+    .find((w) => w.length > 6 && !probeRow.title.toLowerCase().includes(w.toLowerCase()));
+  const byLanded = await TOOLS.thread.run(env, { topic: word });
+  ok(byLanded.rows.length === 1, `thread resolves a word from where the owner landed ('${word}')`);
+}
 
 // Naming a thread outright must still win over one that merely mentions it.
 const titleWins = await TOOLS.thread.run(env, { topic: "cafe society" });
 ok(titleWins.rows[0]?.title?.toLowerCase().includes("cafe society"),
-   "a title match outranks a gist match");
+   "a title match outranks a match on where it landed");
 
 // The widening must not widen the wall. Held threads are windowed out of
 // t0_chat_topic at publish, so their gists are not in the table to match —
@@ -1313,7 +1323,7 @@ for (const probe of ["nonmonogamy", "group dating", "relationship anarchy", "com
   }
 }
 const b5 = await (await env.VECTORS.get("brief.md")).text();
-ok(/distillation/i.test(b5), "brief tells an assistant the distillations exist");
+ok(!/distillation/i.test(b5), "brief no longer advertises a machine distillation of the owner's chats");
 
 console.log("\n── dialogue mode ──");
 const dlg = await TOOLS.thread.run(env, { topic: "mp3", include: "dialogue" });

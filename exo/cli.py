@@ -107,7 +107,9 @@ def main(argv: list[str] | None = None) -> int:
     slba = sub.add_parser("fetch-letterboxd-avg")
     slba.add_argument("--limit", type=int, default=None)
     sub.add_parser("fetch-untappd")
-    sub.add_parser("summarize-threads")
+    # Retired (ADR-0040). Kept as a command so an instance's pipeline that still
+    # calls it gets a clear no-op rather than "invalid choice" failing its run.
+    sub.add_parser("summarize-threads", help="retired (ADR-0040); does nothing")
     sub.add_parser("fetch-collections")
     sub.add_parser("fetch-trakt")
     sub.add_parser("trakt-auth")
@@ -271,8 +273,12 @@ def main(argv: list[str] | None = None) -> int:
         from .scripts_impl import fetch_untappd
         return fetch_untappd.run()
     elif args.cmd == "summarize-threads":
-        from .scripts_impl import summarize_threads
-        return summarize_threads.run()
+        # Retired (ADR-0040): small-model summaries of the owner's chats no longer
+        # reach the served surface, so generating them only spends model calls.
+        # The module stays as history; nothing reads what it wrote.
+        print("summarize-threads: retired (ADR-0040) — nothing generated, nothing "
+              "read; the cache on disk is left as it is")
+        return 0
     elif args.cmd == "scan-projects":
         from .scripts_impl import scan_projects
         return scan_projects.run()

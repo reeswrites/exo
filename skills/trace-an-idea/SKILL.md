@@ -99,8 +99,8 @@ voices label the mixture themselves:
   around it is not. Use it to find the source, then quote from the source.
 - **`class: dialogue`** — `recent_topics`, `thread`. Half of a thread is another
   model. `thread` returns `dialogue_note` and speaker tags with
-  `include:'dialogue'`, and marks any distillation with `summary_is` naming who
-  wrote it. Honour both. Where the useful line came from the assistant side, say
+  `include:'dialogue'`; honour it. It carries no summary of the thread (retired,
+  ADR-0040): read the turns, not a paraphrase of them. Where the useful line came from the assistant side, say
   so plainly: *this was put to you in that thread and you moved on.* That framing
   is more useful to them than a false attribution anyway — it names an argument
   they have not answered.

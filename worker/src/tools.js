@@ -3944,7 +3944,7 @@ export const TOOLS = {
     class: "dialogue", domain: "mind", kind: "text",
     reads: ["t0_chat", "t0_chat_topic"],
     description:
-      "One conversation. `include` chooses what comes back: 'conclusion' (where the owner landed, plus the machine distillation), 'turns' (only what THEY typed), 'dialogue' (both sides interleaved, speaker-tagged), or 'both' (default: conclusion + owner turns). Prefer 'dialogue' when those turns read as questions or fragments \u2014 45% of them are under 80 chars and answer something you cannot otherwise see. Lines tagged assistant are another model's output: context for reading the owner, not verified fact, and never quote them as the owner's.",
+      "One conversation. `include` chooses what comes back: 'conclusion' (where the owner landed, verbatim), 'turns' (only what THEY typed), 'dialogue' (both sides interleaved, speaker-tagged), or 'both' (default: conclusion + owner turns). Prefer 'dialogue' when those turns read as questions or fragments \u2014 45% of them are under 80 chars and answer something you cannot otherwise see. Lines tagged assistant are another model's output: context for reading the owner, not verified fact, and never quote them as the owner's.",
     schema: {
       type: "object",
       properties: {
@@ -3958,19 +3958,22 @@ export const TOOLS = {
       const like = likeOf(topic || "");
       const [hit] = await q(
         env,
-        `SELECT title, landed, turns, his_turns, last_seen,
-                COALESCE(summary, '') AS summary, COALESCE(summary_by, '') AS summary_by
+        `SELECT title, landed, turns, his_turns, last_seen
          FROM t0_chat_topic
          -- Widened with recent_topics, and for the same reason. This param has
          -- always been documented as "thread title, or what it was about", and
          -- until now only the first half was true. Title matches still win —
          -- the ORDER BY puts them first — so naming a thread outright returns
          -- that thread, not one that merely mentions it in passing.
+         --
+         -- \`summary\` is not read (ADR-0040). It was a small
+         -- model's third-person account of the owner's side of the chat; the
+         -- column still exists in the projection, always NULL, only so a worker
+         -- deployed before this one keeps working.
          WHERE lower(title) LIKE ?
-            OR lower(COALESCE(summary, '')) LIKE ?
             OR lower(COALESCE(landed, '')) LIKE ?
          ORDER BY (lower(title) LIKE ?) DESC, turns DESC LIMIT 1`,
-        like, like, like, like
+        like, like, like
       );
       if (!hit) return { rows: [], note: "no thread matched — try recent_topics to see what exists" };
 
@@ -3981,14 +3984,10 @@ export const TOOLS = {
         his_turns: hit.his_turns,
       };
       if (want !== "turns") {
+        // The owner's own closing words, and nothing written about them. A
+        // machine distillation used to ride beside this; it was retired
+        // (ADR-0040) because it described the owner in a model's voice.
         out.landed = hit.landed || null;
-        // Attributed, and never presented as authored. The verbatim `landed` sits
-        // beside it deliberately: a summary a reader can check against the
-        // source is a different object from one they must believe.
-        if (hit.summary) {
-          out.summary = hit.summary;
-          out.summary_is = `machine-written by ${hit.summary_by}, not the owner's words`;
-        }
       }
 
       if (want === "dialogue") {

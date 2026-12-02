@@ -560,11 +560,11 @@ def build(served_counts: dict[str, int] | None = None,
     # NOTES about them, because this list is what it believes exists.
     #
     # Turn count is the signal (300 turns is a preoccupation, 3 a passing
-    # look) — the tool description says so. Two things stay here: that the
-    # longer threads carry a machine distillation beside the owner's closing
-    # words (nothing else tells a caller the distillations exist, and it should
-    # check one against the other), and the one instruction whose absence
-    # misattributes — an assistant line in a thread is another model's output.
+    # look) — the tool description says so. One thing stays here: the one
+    # instruction whose absence misattributes — an assistant line in a thread
+    # is another model's output. The longer threads used to carry a machine
+    # distillation and this line advertised it; that was retired (ADR-0040),
+    # so the brief no longer points a caller at prose written about the owner.
     topics_n = counts.get("t0_chat_topic", 0)
     threads_n = counts.get("t0_attention_thread", 0)
     if threads_n:
@@ -581,9 +581,8 @@ def build(served_counts: dict[str, int] | None = None,
     elif topics_n:
         newest = _one(con, f"SELECT max(last_seen) FROM {P('t0_chat_topic')}", default=None)
         A(f"- **what they have been working through in conversation** — {topics_n:,} "
-          f"threads, newest {newest} (`recent_topics`); one in full with `thread`. "
-          "Longer ones carry a machine distillation beside "
-          f"{config.OWNER_POSSESSIVE} closing words — check one against the other. "
+          f"threads, newest {newest} (`recent_topics`); one in full with `thread`, "
+          f"ending on {config.OWNER_POSSESSIVE} own closing words. "
           f"Assistant lines are another model's output, never {config.OWNER_POSSESSIVE} words.")
     saves_n = counts.get("t0_raindrop", 0)
     if saves_n:

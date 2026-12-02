@@ -108,6 +108,15 @@ Notion id: `{"<page id>": {"created": "2020-06-01", "basis": "path", "note":
 (the note stays undated, the approximation is kept beside it). An override wins
 over every other source and is labeled `override`.
 
+**Nothing a model wrote about you rides along with a chat** (ADR-0040). Served
+chat topics carry their title, their counts and your own closing words — no
+summary. The small-model distillations `summarize-threads` used to write were
+third-person accounts of you ("They decided to …"), which is the one kind of
+text the surface promises never to hand out; the command is now a no-op and
+`publish` no longer reads its cache. `summary` and `summary_by` remain in the
+projection, always null, so a worker deployed before the change keeps working.
+The held `cache_thread_candidates` view is retired too: nothing reads it.
+
 **Standing memories are a zone of their own** (ADR-0030). One fact, preference
 or decision about you per row of a Notion database, with a Status you set:
 **Pending** rows are proposals (an assistant's memory import, a chat digest, an
@@ -362,6 +371,7 @@ ones:
 | [0037](docs/adr/0037-the-owners-day-is-in-the-owners-timezone.md) | the owner's day is in the owner's timezone; timestamps stay UTC |
 | [0038](docs/adr/0038-the-embedder-reads-the-words-not-the-markup.md) | the embedder reads the words, not the markup; stored text stays verbatim |
 | [0039](docs/adr/0039-a-migration-stamp-is-not-a-date.md) | a migration stamp is not a date; an undated note is absent from the timeline, not filed under the move |
+| [0040](docs/adr/0040-a-small-models-account-of-the-owner-does-not-leave.md) | a small model's account of the owner does not leave; chat topics carry no machine summary |
 
 ## Contributing
 

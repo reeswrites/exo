@@ -79,6 +79,14 @@ convention — the `source` profile physically lacks the T2 views.
 Whether a row may be believed as evidence about you. Human capture grounds;
 machine conclusion does not. Travels with the row, so provenance survives a join.
 
+### written about
+Text a machine wrote describing the owner — "they decided", "they concluded" —
+as opposed to text that is his, or a count. The surface hands out his words and
+counts, never this (ADR-0040). Attribution does not make it acceptable: a reader
+carries the claim forward as fact, in words he never used. Machine prose that is
+plainly the machine's own (an assistant turn, a suggested link) is a different
+thing and is labelled as such.
+
 ### voice
 Who wrote a span: the owner (his `owner.voice`), the owner editing a draft
 (`<owner>-edited`), `claude`, `quote` (someone else, with a source), or
