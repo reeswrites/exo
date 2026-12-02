@@ -422,3 +422,12 @@ def test_dated_by_names_the_property_the_date_came_from():
     assert fw.shape(page, {})["dated_by"] == ""
     page["properties"]["Started"] = {"type": "date", "date": {"start": "2026-10-17"}}
     assert fw.shape(page, {})["dated_by"] == "Started"
+
+
+def test_created_basis_reads_a_cache_from_before_dated_by():
+    rule = ([("2030-01-15", "2030-01-16")], set())
+    moved = {"created": "2030-01-15T13:00:00Z", "created_time": "2030-01-15T13:00:00Z"}
+    assert fw.created_basis(moved, rule) == "import"
+    assert fw.created_basis(dict(moved, created="2019-04-02", apple_notes_id="x"), rule) == "apple"
+    assert fw.created_basis(dict(moved, created="2030-01-10"), rule) == "property"
+    assert fw.created_basis(moved, ([], set())) == "native"

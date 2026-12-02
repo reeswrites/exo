@@ -137,6 +137,25 @@ declared the original upstream (Notion, read through the API) nothing is landed
 and the record is an index of the pages (ADR-0029). Either way
 `zones/t1/notes.parquet` is a projection thrown away on every rebuild.
 
+### created
+A note's authoring date: when the writing happened, or **absent**. Never when a
+copy of it arrived somewhere. A system's own "created time" is only that when the
+writing began in that system; Notion's created_time on a page moved in from
+another workspace is the day of the move, for every page at once, and is not a
+date of anything written (ADR-0039). An undated note is still indexed, searched
+and served; it just has no place on a timeline, and time-based readers (a
+window, `around_the_time`, an `ORDER BY created`) pass over it.
+
+### created_basis
+What a Notion note's `created` rests on: `apple` (the archive's Created
+property), `property` (another date property — Started, First seen), `native`
+(Notion's created_time: the page was written in Notion), `import` (created_time
+is a migration stamp, so `created` is absent), or `override` (the owner's
+`notion-dates.json` — an exact date, or only an approximate one in
+`created_approx`, with `created_note` saying what it rests on). Which pages are
+`import` is the instance's rule (`[notion_writing] import_windows`,
+`importer_ids`), never the engine's.
+
 ### standing memory
 One confirmed line about you — a fact, a preference, a decision — kept as a row
 in a database you review, not as a note (ADR-0030). A row arrives **Pending**,
