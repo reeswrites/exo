@@ -1,7 +1,8 @@
 # ADR-0026 — The bundle stays authoritative; the load becomes a diff
 
 Status: accepted · 2026-09-01 · phases 0–2 shipped 2026-09-06 · phase 3 shipped
-2026-12-01 for every table with a verified key; `t0_music` is still out
+2026-12-01 for every table with a verified key, and for `t0_music` and
+`t0_music_day` on 2026-12-01 (see "Phase 3, music")
 
 Extends [ADR-0005](0005-split-the-etl-laptop-ingests-cloud-rebuilds.md). It
 changes how "the bundle is authoritative over D1" is *enforced*, not whether.
@@ -121,6 +122,7 @@ doubled the corpus once (38,554 → 78,257), so the stream splices on time inste
 cannot key `t0_music` on `(id, origin_ref)`, which is a real narrowing, because
 `t0_music` is the table phase 3 exists for. Its options are a bucketed digest
 with a whole-bucket rewrite, or `created` in the key. Neither is decided here.
+*(Decided 2026-12-01: `created` in the key. See "Phase 3, music".)*
 
 The vector tables are not affected. They do not reach D1 at all
 (`publish_cf.py:598`).
@@ -297,6 +299,7 @@ being published, checked on that run's rows (§1). On the 2026-11-24 bundle that
 is every table but two: `t0_music`, where repeat plays share a key (33,300 of
 42,930 rows), and `t0_music_day`, which has no `id`. Both keep phase 2's
 skip-or-reload. An empty table is never diffed either; it reloads for free.
+*(Both music tables joined on 2026-12-01; see "Phase 3, music".)*
 
 **What a notes fire should cost now.** The rows that moved, times one plus the
 table's index count (`t1_notes` has two, `t2_atom` one). If the 2026-12-01 fire's
@@ -310,17 +313,42 @@ no `python3` gets phase 2 and says so.
 
 **Still out.**
 
-- `t0_music`. It is the nightly's biggest table and the one this phase was first
-  for, and it cannot be keyed on `(id, origin_ref)`. Strictly, deleting by
-  rowid removes the reason a repeated key was disqualifying — the multiset of
-  `(key, digest)` would still match — but a scrobble's repeats share a key
-  hundreds of times over, so a 31-bit collision inside one key is no longer
-  negligible, and a collision there is a wrong row the digest sum cannot see.
-  Putting `created` in the key, or bucketing by month, are still the two ways
-  out, and neither is decided here.
+- ~~`t0_music`.~~ Done the same day; see "Phase 3, music".
 - How many rows one `wrangler d1 execute --json --command` will return. The key
   read pages at 5,000 rows (`EXO_D1_PAGE`) so it does not depend on the answer,
   but the page size has not been tried against D1.
+
+## Phase 3, music — 2026-12-01
+
+The two tables phase 3 left out are diffed now, and each needed only a key.
+
+**`t0_music` keys on `(id, origin_ref, created)`.** The play time is the thing
+that tells one play of a track from another, and it is already in the envelope.
+On the 2026-11-24 bundle that key takes 42,930 rows to 42,906 distinct keys.
+
+**The other 24 are whole-row copies, and those are allowed.** They are scrobbles
+logged twice in the same minute: every column equal, so one digest. The rule
+was "no two rows share a key". It is now "no two DIFFERENT rows share a key".
+The reason a shared key disqualified a table was a 31-bit digest collision
+inside one key passing for a kept row. Two identical rows cannot collide that
+way; they ARE the same row. `d1diff.plan` already matched the multiset of
+(key, digest), so it keeps exactly as many copies as the bundle carries and
+deletes any surplus D1 holds. Nothing in the diff changed. `publish_cf` counts
+the copies apart, as `repeated_rows`, beside `duplicate_keys`.
+
+**`t0_music_day` keys on `day`.** It is derived at publish time and has no `id`.
+`_music_day_rows` groups on `day`, so it is unique by construction, and the
+check verifies that rather than trusting it.
+
+**How the key is chosen.** `_DIFF_KEY` in `publish_cf.py` names the two
+exceptions; every other table keeps `(id, origin_ref)`. A table missing any
+column of its key is not diffed, as before.
+
+**What a night with new scrobbles should cost.** The new plays, once each
+(`t0_music` has no index), plus the changed and new days of `t0_music_day`,
+twice each (it has one). Three new plays used to reload ~43,000 rows. They
+should now write about five, plus ~44,000 rows read for the key reads. Not yet
+measured against D1.
 
 ## Consequences
 

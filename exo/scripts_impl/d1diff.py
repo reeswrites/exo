@@ -33,10 +33,11 @@ every other write. The read-back is what proves the diff was complete, and a
 table that fails it is rewritten in full.
 
 The bundle side comes from `rows/<table>.jsonl`, written by `publish_cf` for
-tables whose key it verified unique at publish time. The first line describes
-the table; every other line is one row: its key, its digest and the exact
-rendered tuple the full reload would insert, so a row inserted by a diff is
-byte-for-byte the row a reload would have written and hashes the same.
+tables whose key it verified at publish time: no two different rows share one.
+The first line describes the table; every other line is one row: its key, its
+digest and the exact rendered tuple the full reload would insert, so a row
+inserted by a diff is byte-for-byte the row a reload would have written and
+hashes the same.
 
 Usage (from import.sh):
     python3 d1diff.py <db> <table> <live_rows> <live_digest> <bundle_dir> <out.sql>
@@ -91,10 +92,13 @@ def plan(bundle: list[tuple[tuple, int]],
     as D1 holds it. Returns (indexes into `bundle` to insert, rowids to delete,
     rows kept).
 
-    Matching is on the MULTISET of (key, digest), not the set. Eligible tables
-    have a unique key in the bundle, so the bundle side never repeats — but D1
-    can: half a table loaded twice is a failure this load has had, and every
-    surplus copy of a row must go or the read-back will rightly refuse it.
+    Matching is on the MULTISET of (key, digest), not the set, and both sides
+    can repeat. The bundle can: an eligible table's key is never shared by two
+    DIFFERENT rows, but a whole-row copy is allowed (t0_music holds scrobbles
+    logged twice in one minute), and the bundle wants exactly as many copies as
+    it has. D1 can too: half a table loaded twice is a failure this load has had,
+    and every surplus copy of a row must go or the read-back will rightly refuse
+    it.
     """
     want: dict[tuple, list[int]] = {}
     for i, (k, h) in enumerate(bundle):

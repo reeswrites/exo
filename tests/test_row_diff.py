@@ -48,9 +48,16 @@ def _bundle(tmp_path, zones, scope="full", name="cf"):
     schema, tables = [], {}
     try:
         for table, rows in zones.items():
-            con.execute("CREATE OR REPLACE TABLE z (id VARCHAR, origin_ref VARCHAR, body VARCHAR)")
-            if rows:
-                con.executemany("INSERT INTO z VALUES (?, ?, ?)", rows)
+            # A four-cell row is a scrobble: the play time is its `created`,
+            # which is part of t0_music's diff key (publish_cf._DIFF_KEY).
+            if rows and len(rows[0]) == 4:
+                con.execute("CREATE OR REPLACE TABLE z (id VARCHAR, origin_ref VARCHAR, "
+                            "body VARCHAR, created VARCHAR)")
+                con.executemany("INSERT INTO z VALUES (?, ?, ?, ?)", rows)
+            else:
+                con.execute("CREATE OR REPLACE TABLE z (id VARCHAR, origin_ref VARCHAR, body VARCHAR)")
+                if rows:
+                    con.executemany("INSERT INTO z VALUES (?, ?, ?)", rows)
             pq = tmp_path / f"{name}-{table}.parquet"
             con.execute(f"COPY z TO '{pq}' (FORMAT PARQUET)")
             ddl, info = publish_cf._emit_table(con, pq, table, out / "data",
@@ -98,23 +105,64 @@ def test_a_table_with_a_unique_key_ships_its_rows_and_may_be_diffed(tmp_path):
 
 
 def test_a_table_whose_key_repeats_is_not_diffed(tmp_path):
-    """t0_music's case: repeat plays of one track share (id, origin_ref)."""
-    zones = {"t0_music": [("t1", "lastfm.csv", "2026-01-01"),
-                          ("t1", "lastfm.csv", "2026-01-02")]}
+    """Two DIFFERENT rows on one key: a digest collision inside that key could
+    pass for a kept row, so the table keeps phase 2's skip-or-reload."""
+    zones = {"t2_thing": [("t1", "a.md", "one"), ("t1", "a.md", "two")]}
     bundle, tables = _bundle(tmp_path, zones)
-    assert tables["t0_music"]["duplicate_keys"] == 1
-    assert tables["t0_music"]["diff"] is False
-    assert not (bundle / "rows" / "t0_music.jsonl").exists()
+    assert tables["t2_thing"]["duplicate_keys"] == 1
+    assert tables["t2_thing"]["diff"] is False
+    assert not (bundle / "rows" / "t2_thing.jsonl").exists()
     assert (bundle / "diff-tables.txt").read_text() == ""
 
 
-def test_a_table_with_no_key_or_no_rows_is_not_diffed(tmp_path):
+def _plays(n, *, track="Heroes"):
+    """n plays of one track: one id (the payload hash), one export file, n times."""
+    return [("t1", "lastfm.csv", track, f"2026-01-{d:02}T10:00:00")
+            for d in range(1, n + 1)]
+
+
+def test_scrobbles_are_keyed_on_their_play_time(tmp_path):
+    """t0_music's id hashes artist/album/track, so every repeat play of one track
+    shares (id, origin_ref). With `created` in the key they do not."""
+    bundle, tables = _bundle(tmp_path, {"t0_music": _plays(5)})
+    info = tables["t0_music"]
+    assert info["key"] == ["id", "origin_ref", "created"]
+    assert info["duplicate_keys"] == 0 and info["diff"] is True
+    assert (bundle / "diff-tables.txt").read_text().split() == ["t0_music"]
+
+
+def test_a_whole_row_copy_does_not_disqualify_a_table(tmp_path):
+    """A scrobble logged twice in one minute is the same row twice. One digest,
+    so the multiset match keeps both copies and cannot confuse them."""
+    plays = _plays(3) + [_plays(3)[1]]
+    bundle, tables = _bundle(tmp_path, {"t0_music": plays})
+    info = tables["t0_music"]
+    assert info["duplicate_keys"] == 0 and info["repeated_rows"] == 1
+    assert info["diff"] is True
+    recs = (bundle / "rows" / "t0_music.jsonl").read_text().splitlines()[1:]
+    assert len(recs) == 4, "every copy ships, so the diff wants every copy"
+
+
+def test_the_music_day_rollup_is_keyed_on_its_day(tmp_path):
     con = duckdb.connect(":memory:")
-    con.execute("CREATE TABLE d AS SELECT '2026-01-01' AS day, 3 AS plays")
+    con.execute("CREATE TABLE d AS SELECT * FROM (VALUES "
+                "('2026-01-01', 3, 'Bowie'), ('2026-01-02', 1, 'Eno')) v(day, plays, artists)")
     (tmp_path / "data").mkdir()
     _, info = publish_cf._emit_table(con, None, "t0_music_day", tmp_path / "data",
                                      source="d", rows_dir=tmp_path / "rows")
+    assert info["key"] == ["day"] and info["diff"] is True
+
+
+def test_a_table_missing_its_key_or_with_no_rows_is_not_diffed(tmp_path):
+    con = duckdb.connect(":memory:")
+    con.execute("CREATE TABLE d AS SELECT '2026-01-01' AS day, 3 AS plays")
+    (tmp_path / "data").mkdir()
+    _, info = publish_cf._emit_table(con, None, "t2_dayless", tmp_path / "data",
+                                     source="d", rows_dir=tmp_path / "rows")
     assert info["key"] == [] and info["diff"] is False
+    # t0_music without a `created` column cannot form its key.
+    _, tables = _bundle(tmp_path, {"t0_music": [("t1", "lastfm.csv", "x")]})
+    assert tables["t0_music"]["diff"] is False
     _, tables = _bundle(tmp_path, {"t2_empty": []})
     assert tables["t2_empty"]["diff"] is False
 
@@ -322,16 +370,33 @@ def test_a_shape_change_reloads_rather_than_diffs(tmp_path, d1, monkeypatch):
 
 
 def test_a_table_whose_key_repeats_still_reloads_whole(tmp_path, d1):
-    music = {"t0_music": [("t1", "lastfm.csv", f"2026-01-{d:02}") for d in range(1, 9)]}
-    bundle, _ = _bundle(tmp_path, music)
+    rows = {"t2_thing": [("t1", "a.md", f"v{d}") for d in range(1, 9)]}
+    bundle, _ = _bundle(tmp_path, rows)
     assert _import(bundle, d1).returncode == 0
-    music["t0_music"].append(("t1", "lastfm.csv", "2026-01-09"))
-    bundle, _ = _bundle(tmp_path, music)
+    rows["t2_thing"].append(("t1", "a.md", "v9"))
+    bundle, _ = _bundle(tmp_path, rows)
     proc = _import(bundle, d1)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert "reload t0_music  (has 8 rows, bundle has 9)" in proc.stdout
-    assert "diff t0_music" not in proc.stdout
+    assert "reload t2_thing  (has 8 rows, bundle has 9)" in proc.stdout
+    assert "diff t2_thing" not in proc.stdout
     assert _written(proc) == 9
+
+
+def test_a_new_scrobble_writes_one_row_not_the_stream(tmp_path, d1):
+    """The case phase 3 was first for: a night with new plays used to reload all
+    ~43,000 rows of t0_music. Now it writes the new plays — and a double-logged
+    scrobble survives the diff as two rows, exactly as a reload leaves it."""
+    plays = _plays(8) + [_plays(8)[2]]
+    bundle, _ = _bundle(tmp_path, {"t0_music": plays})
+    assert _import(bundle, d1).returncode == 0
+    plays.append(("t1", "lastfm.csv", "Heroes", "2026-01-09T10:00:00"))
+    bundle, _ = _bundle(tmp_path, {"t0_music": plays})
+    proc = _import(bundle, d1)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "diff t0_music" in proc.stdout, proc.stdout
+    assert _written(proc) == 1, "t0_music has no index, so one play is one row"
+    assert _rows(d1["db"], "t0_music") == _reference(tmp_path, d1, bundle, "t0_music")
+    assert len(_rows(d1["db"], "t0_music")) == 10
 
 
 @pytest.mark.parametrize("env,expect", [

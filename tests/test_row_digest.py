@@ -143,11 +143,18 @@ def test_rows_sharing_a_key_are_counted_and_not_fatal(tmp_path, con):
     sorted payload values), and publish.py records 3,444 rows against 1,984
     distinct ids for the whole record. Whether the SERVED slice carries a
     collision is a question about production data, so this counts and reports
-    instead of refusing — nothing keys off it yet."""
-    rows = [("a", "ref/1", "one"), ("a", "ref/1", "one"), ("b", "ref/2", "two")]
+    instead of refusing. Since phase 3 the count decides whether the table may
+    be diffed, and it counts a row only when it DIFFERS from the one already on
+    its key: a whole-row copy is one digest, which the diff's multiset match
+    keeps as a copy, so it is counted apart as `repeated_rows`."""
+    rows = [("a", "ref/1", "one"), ("a", "ref/1", "uno"), ("b", "ref/2", "two")]
     _, info, _ = _emit(tmp_path, con, rows)
     assert info["rows"] == 3
-    assert info["duplicate_keys"] == 1
+    assert info["duplicate_keys"] == 1 and info["repeated_rows"] == 0
+
+    rows = [("a", "ref/1", "one"), ("a", "ref/1", "one"), ("b", "ref/2", "two")]
+    _, info, _ = _emit(tmp_path, con, rows)
+    assert info["duplicate_keys"] == 0 and info["repeated_rows"] == 1
 
 
 def test_the_same_id_under_different_refs_is_not_a_duplicate(tmp_path, con):
