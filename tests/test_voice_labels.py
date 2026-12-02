@@ -287,7 +287,12 @@ def test_unlabeled_human_and_ai_pages_are_byte_identical_to_before_labels(monkey
     golden = json.loads((H.DATA / "golden.json").read_text(encoding="utf-8"))
     cache, vault = H.inputs()
     now = json.loads(json.dumps(H.snapshot(cache, vault), sort_keys=True))
-    assert now["notes"] == golden["notes"]
+    # ADR-0039 adds three dating columns to new Notion rows. They are outside
+    # the id and change no date here (the harness configures no import rule),
+    # so the rows are otherwise byte-identical.
+    dating = {"created_basis", "created_approx", "created_note"}
+    assert [{k: v for k, v in n.items() if k not in dating} for n in now["notes"]] \
+        == golden["notes"]
     assert now["atoms"] == golden["atoms"]
     assert nw.spans() == []
 

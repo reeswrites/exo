@@ -167,6 +167,11 @@ def shape(page: dict, index: dict) -> dict:
         # those databases were backfilled on 2026-11-25, so their created_time
         # dated every row that day. Recomputed on every run, so a fix here
         # re-dates every page without reading a single body again.
+        # The created_time fallback is the RAW value only. A page moved in from
+        # another workspace carries the move as its created_time; the loader
+        # decides, from `[notion_writing] import_windows` / `importer_ids`,
+        # whether that fallback is an authoring date at all (`created_basis`,
+        # ADR-0039). This cache keeps what Notion said.
         "created": (_date(page, "Created") or _date(page, "Started")
                     or _date(page, "First seen") or page.get("created_time", "")),
         # Which property `created` came from, or "" when it fell back to
@@ -249,6 +254,96 @@ def suspicion(entry: dict) -> list[str]:
     if "research log" in (entry.get("path") or "").lower():
         sig.append("under Research Log (skill-written)")
     return sig
+
+
+# ─────────────────────────────── the authoring date ───────────────────────────────
+#
+# `created` on a note is when the WRITING happened (CONTEXT.md). For a Notion
+# page with no date property that is created_time — unless the page was moved
+# in from another workspace, when created_time is the day of the move for every
+# page at once, and dates nothing he wrote. Which pages those are is the
+# instance's to say (exo.toml), never the engine's (ADR-0039).
+
+BASES = ("native", "apple", "property", "import", "override")
+
+
+def _import_rule() -> tuple[list[tuple[str, str]], set[str]]:
+    """`import_windows` — [start, end) ISO created_time ranges that were a
+    migration — and `importer_ids` — the users the migration ran as."""
+    windows = []
+    for w in _cfg("import_windows", []) or []:
+        if isinstance(w, (list, tuple)) and len(w) == 2 and w[0] and w[1]:
+            windows.append((str(w[0]), str(w[1])))
+    return windows, _ids("EXO_NOTION_WRITING_IMPORTERS", "importer_ids")
+
+
+def import_stamped(entry: dict, rule=None) -> bool:
+    """Whether the page's created_time is a migration stamp, not an authoring date.
+
+    Inside a window, and (when `importer_ids` is set) created by one of them.
+    `importer_ids` alone marks every page those users created — right for a
+    dedicated importer account, wrong for the owner's own (he creates pages
+    too), which is what the window is for. Neither set: nothing is stamped.
+    Windows compare ISO strings lexically (Notion's are UTC `…Z`), half-open."""
+    windows, ids = rule if rule is not None else _import_rule()
+    if not windows and not ids:
+        return False
+    ct = entry.get("created_time") or ""
+    if windows and not (ct and any(a <= ct < b for a, b in windows)):
+        return False
+    if ids:
+        uid = api._norm_id((entry.get("created_by") or {}).get("id", ""))
+        return uid in ids
+    return True
+
+
+def created_basis(entry: dict, rule=None) -> str:
+    """Where a page's `created` came from: "apple" (the archive's Created
+    property), "property" (Started / First seen), "native" (Notion's
+    created_time, the page was written here), "import" (created_time is a
+    migration stamp: undated). "override" is decided by the loader."""
+    by = entry.get("dated_by")
+    if by is None:
+        # A cache written before `dated_by` existed: a `created` that is not the
+        # created_time came from a property.
+        ct, c = entry.get("created_time") or "", entry.get("created") or ""
+        by = ("Created" if entry.get("apple_notes_id") else "property") if ct and c and c != ct else ""
+    if by == "Created":
+        return "apple"
+    if by:
+        return "property"
+    return "import" if import_stamped(entry, rule) else "native"
+
+
+def overrides_path() -> Path:
+    return config._path("EXO_NOTION_DATES", "notion_writing", "created_overrides",
+                        "notion-dates.json")
+
+
+def created_overrides() -> dict:
+    """The owner's dates for pages Notion cannot date: page_id ->
+    {created: "YYYY-MM-DD"} or {created_approx: "2020"}, plus `basis` (what the
+    date rests on) and `note`. An entry with neither date is ignored. Absent
+    file, no overrides."""
+    try:
+        d = json.loads(overrides_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(d, dict):
+        return {}
+    out = {}
+    for pid, v in d.items():
+        if not isinstance(v, dict) or pid.startswith("_"):
+            continue
+        exact = str(v.get("created") or "").strip()[:10]
+        if exact and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", exact):
+            exact = ""
+        approx = str(v.get("created_approx") or "").strip()
+        if exact or approx:
+            out[api._norm_id(pid)] = {"created": exact, "created_approx": approx,
+                                      "basis": str(v.get("basis") or "").strip(),
+                                      "note": str(v.get("note") or "").strip()}
+    return out
 
 
 def decisions() -> dict:

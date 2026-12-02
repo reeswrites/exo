@@ -51,6 +51,17 @@ What it does to the record:
               with nothing of his verified stays a note row — findable, never
               grounding. An unlabeled human or ai page is untouched by all of
               this.
+
+  dates       `created` is when the writing happened, or absent (ADR-0039).
+              `payload.created_basis` says what it rests on: `apple` (the
+              archive's Created property), `property` (Started / First seen),
+              `native` (Notion's created_time: the page was written in Notion),
+              `import` (created_time is a migration stamp — the page was moved
+              in from another workspace, per `[notion_writing] import_windows`
+              / `importer_ids` — so `created` is NULL), or `override` (the
+              owner's `notion-dates.json`: an exact `created`, or only a
+              `created_approx` such as "2020", which leaves `created` NULL).
+              None of these columns is in the id, so re-dating re-mints nothing.
 """
 from __future__ import annotations
 
@@ -76,7 +87,27 @@ def note_id(source: str, payload: dict) -> str:
                      *[payload[k] for k in sorted(payload) if k not in _NOT_IDENTITY])
 
 
-_NOT_IDENTITY = {"authorship", "link", "notion_id", "dated_by"}
+_NOT_IDENTITY = {"authorship", "link", "notion_id", "dated_by",
+                 "created_basis", "created_approx", "created_note"}
+
+
+def _dating(page: dict, rule, overrides: dict) -> tuple[str | None, dict]:
+    """(Row.created, the payload columns that say what it rests on).
+
+    An import-stamped page gets NO date: its created_time is the day it was
+    moved between workspaces, and a migration stamp is not a date (ADR-0039).
+    It stays in the index, undated, with `created_basis = "import"`, so every
+    time-based reader (around_the_time, a window, an ORDER BY) passes over it
+    rather than filing it under the move. An owner override wins over all."""
+    o = overrides.get(page["page_id"])
+    if o:
+        note = ": ".join(x for x in (o["basis"], o["note"]) if x)
+        return (o["created"] or None,
+                {"created_basis": "override", "created_approx": o["created_approx"],
+                 "created_note": note})
+    basis = fnw.created_basis(page, rule)
+    created = None if basis == "import" else ((page.get("created") or "")[:10] or None)
+    return created, {"created_basis": basis, "created_approx": "", "created_note": ""}
 
 
 def _loose(s: str) -> str:
@@ -101,10 +132,14 @@ def load(path: Path | None = None) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+_KEEP = object()
+
+
 def _rebuild(row: Row, payload: dict, *, author: str | None = None,
-             grounds: bool | None = None) -> Row:
+             grounds: bool | None = None, created=_KEEP) -> Row:
     return Row(tier=row.tier, zone=row.zone, source=row.source,
-               author=author or row.author, payload=payload, created=row.created,
+               author=author or row.author, payload=payload,
+               created=row.created if created is _KEEP else created,
                origin_ref=row.origin_ref,
                grounds=row.grounds if grounds is None else grounds,
                id=note_id(row.source, payload))
@@ -160,6 +195,8 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
     archive = fnw._ids("EXO_NOTION_WRITING_ADOPT", "adopt_databases")
     exclude = fnw._names("EXO_NOTION_WRITING_EXCLUDE", "exclude")
     min_chars = int(fnw._cfg("min_body_chars", fnw.MIN_BODY_CHARS))
+    rule = fnw._import_rule()
+    overrides = fnw.created_overrides()
 
     vault = [r for r in rows if r.source == "second-brain"
              and r.origin_ref.startswith("raw/import/")]
@@ -222,7 +259,13 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
         cut = voice.page_spans(page, payload["authorship"], verify) if has_body else []
         if has_body and voice.spanned(page, payload["authorship"]):
             grounds = False        # the spans say what of it is his
-        new = _rebuild(r, payload, author=author, grounds=grounds)
+        # The vault's date is the Apple one and stands; only an owner override
+        # (keyed on the Notion page) replaces it.
+        created = _KEEP
+        if pid and pid in overrides:
+            created, dating = _dating({"page_id": pid}, rule, overrides)
+            payload.update(dating)
+        new = _rebuild(r, payload, author=author, grounds=grounds, created=created)
         out.append(new)
         span_rows += _span_rows(page, cut, note_id=new.id, origin_ref=new.origin_ref,
                                 title=payload.get("title", ""),
@@ -238,7 +281,7 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
         is_spanned = voice.spanned(p, p["authorship"])
         is_archive = p.get("database") in archive
         folder = p.get("folder", "") if is_archive else ""
-        created = (p.get("created") or "")[:10] or None
+        created, dating = _dating(p, rule, overrides)
         whole = p.get("body_chars", len(p["body"]))
         if is_spanned and _owner_chars(cut) < min_chars:
             # Not enough of it his to ground: none of its spans does. The page
@@ -272,6 +315,9 @@ def overlay(rows: list[Row], cache: dict | None = None) -> list[Row]:
             "notion_id": p["page_id"],
             # Which Notion property dated the row ("" = page creation time).
             "dated_by": p.get("dated_by", ""),
+            # What `created` rests on: native | apple | property | import |
+            # override. "import" rows have no `created` (ADR-0039).
+            **dating,
         }
         new = Row(tier="t1", zone="note", source=SOURCE, author=author,
                   payload=payload, created=created,

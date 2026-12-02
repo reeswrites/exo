@@ -89,6 +89,25 @@ once on the next fetch to get one (about 1,300 Notion requests the first time,
 none after), so labels you add to it can count.
 `t1_span` is held until you declare otherwise.
 
+**A migration stamp is not a date** (ADR-0039). Pages moved into Notion from
+another workspace carry the move as their created_time — every one of them the
+same day. Declare that move in `exo.toml` and those pages are indexed **undated**
+(`created` absent, `created_basis = "import"`) instead of looking like that
+day's writing:
+
+```toml
+[notion_writing]
+import_windows = [["2030-01-15T00:00:00Z", "2030-01-16T00:00:00Z"]]  # [start, end) of created_time
+importer_ids = ["<user id the move ran as>"]   # optional; narrows the window to that user
+created_overrides = "notion-dates.json"        # optional; the default
+```
+
+Where you know better, `notion-dates.json` (instance root) dates a page by its
+Notion id: `{"<page id>": {"created": "2020-06-01", "basis": "path", "note":
+"…"}}`, or `"created_approx": "2020"` when all you have is a year or a bound
+(the note stays undated, the approximation is kept beside it). An override wins
+over every other source and is labeled `override`.
+
 **Standing memories are a zone of their own** (ADR-0030). One fact, preference
 or decision about you per row of a Notion database, with a Status you set:
 **Pending** rows are proposals (an assistant's memory import, a chat digest, an
@@ -342,6 +361,7 @@ ones:
 | [0036](docs/adr/0036-a-page-can-hold-several-voices-the-block-span-is-the-unit-of-authorship.md) | a page can hold several voices; the block span is the unit of authorship |
 | [0037](docs/adr/0037-the-owners-day-is-in-the-owners-timezone.md) | the owner's day is in the owner's timezone; timestamps stay UTC |
 | [0038](docs/adr/0038-the-embedder-reads-the-words-not-the-markup.md) | the embedder reads the words, not the markup; stored text stays verbatim |
+| [0039](docs/adr/0039-a-migration-stamp-is-not-a-date.md) | a migration stamp is not a date; an undated note is absent from the timeline, not filed under the move |
 
 ## Contributing
 

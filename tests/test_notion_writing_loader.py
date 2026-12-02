@@ -163,3 +163,92 @@ def test_every_note_carries_its_notion_page_without_changing_any_id():
     # A vault note Notion never received: none.
     [lone] = nw.overlay([_vault_row("raw/import/b.md")], _cache())
     assert lone.payload["notion_id"] == ""
+
+
+# ─────────── dates: a migration stamp is not a date (ADR-0039) ───────────
+
+IMPORTER = {"type": "unknown", "id": "importer-0000"}
+MOVE = "2030-01-15T13:02:00.000Z"          # the day pages were moved in
+RULE = {"import_windows": [["2030-01-15T00:00:00Z", "2030-01-16T00:00:00Z"]],
+        "importer_ids": ["importer-0000"]}
+
+
+@pytest.fixture
+def dated(env, monkeypatch):
+    monkeypatch.setattr(nw.config, "setting",
+                        lambda s, k, d=None: RULE.get(k, d) if s == "notion_writing" else d)
+    return env
+
+
+def _moved(pid, **kw):
+    """A page moved in from another workspace: no date property, and its
+    created_time is the move."""
+    return _page(pid, body=LONG, created=MOVE, created_time=MOVE, dated_by="",
+                 created_by=IMPORTER, **kw)
+
+
+def test_an_imported_page_is_undated_and_says_so(dated):
+    [r] = nw.overlay([], _cache(_moved("p1")))
+    assert r.created is None                     # never the day of the move
+    assert r.payload["created_basis"] == "import"
+    [plain] = nw.overlay([], _cache(_page("p1", body=LONG, created=MOVE, created_by=IMPORTER)))
+    assert r.id == plain.id                      # re-dating re-mints nothing
+
+
+def test_the_rule_needs_both_window_and_importer_when_both_are_set(dated):
+    # The owner's own page made the same day is his writing that day.
+    [mine] = nw.overlay([], _cache(_page("p2", body=LONG, created=MOVE, created_time=MOVE,
+                                         dated_by="", created_by=ME)))
+    assert (mine.created, mine.payload["created_basis"]) == ("2030-01-15", "native")
+    # The importer's page on another day was not part of the move.
+    later = "2030-03-01T09:00:00.000Z"
+    [other] = nw.overlay([], _cache(_page("p3", body=LONG, created=later, created_time=later,
+                                          dated_by="", created_by=IMPORTER)))
+    assert (other.created, other.payload["created_basis"]) == ("2030-03-01", "native")
+
+
+def test_no_rule_configured_stamps_nothing(env):
+    [r] = nw.overlay([], _cache(_moved("p1")))
+    assert (r.created, r.payload["created_basis"]) == ("2030-01-15", "native")
+
+
+def test_an_apple_dated_page_keeps_its_date(dated):
+    [r] = nw.overlay([], _cache(_page("p1", body=LONG, created="2019-04-02T08:00:00.000Z",
+                                      created_time=MOVE, dated_by="Created",
+                                      created_by=IMPORTER)))
+    assert (r.created, r.payload["created_basis"]) == ("2019-04-02", "apple")
+
+
+def test_a_native_page_keeps_its_created_time(dated):
+    t = "2030-06-01T10:00:00.000Z"
+    [r] = nw.overlay([], _cache(_page("p1", body=LONG, created=t, created_time=t,
+                                      dated_by="", created_by=ME)))
+    assert (r.created, r.payload["created_basis"]) == ("2030-06-01", "native")
+
+
+def test_an_owner_override_wins_and_is_labeled(dated):
+    import json
+    (dated / "notion-dates.json").write_text(json.dumps({
+        "p1": {"created": "2020-06-01", "basis": "path", "note": "2020 applications"},
+        "p2": {"created_approx": "by 2021-03-04", "basis": "blog post"},
+        "p3": {"basis": "nothing to go on"},          # no date: ignored
+    }))
+    out = nw.overlay([], _cache(_moved("p1"), _moved("p2"), _moved("p3")))
+    by = {r.payload["uuid"]: r for r in out}
+    assert by["p1"].created == "2020-06-01"
+    assert by["p1"].payload["created_basis"] == "override"
+    assert by["p1"].payload["created_note"] == "path: 2020 applications"
+    assert by["p2"].created is None
+    assert by["p2"].payload["created_approx"] == "by 2021-03-04"
+    assert by["p2"].payload["created_basis"] == "override"
+    assert (by["p3"].created, by["p3"].payload["created_basis"]) == (None, "import")
+    # An override on an adopted page replaces the vault's date too.
+    (dated / "notion-dates.json").write_text(json.dumps({"p9": {"created": "2018-01-01"}}))
+    row = _vault_row("raw/import/a.md")
+    [a] = nw.overlay([row], _cache(_page("p9", database=ARCHIVE)))
+    assert (a.created, a.payload["created_basis"], a.id) == ("2018-01-01", "override", row.id)
+
+
+def test_spans_of_an_imported_page_are_undated_too(dated):
+    nw.overlay([], _cache(_moved("p1", path="Home/Research Log")))
+    assert nw.spans() and all(s.created is None for s in nw.spans())
