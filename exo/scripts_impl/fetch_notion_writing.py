@@ -44,6 +44,8 @@ That verdict is the page's DEFAULT. Each page also keeps `blocks`, its block
 outline (id, type, plain text, children), so labels on single blocks can
 override it (ADR-0036, `loaders/voice.py`). A page cached before `blocks`
 existed still loads: it reads as page-level authorship, as it always did.
+An unchanged one is re-read once for its outline only when it needs one: its
+verdict is `mixed`, or its body shows a label (`_needs_blocks`).
 
 `created_by` / `last_edited_by` are recorded (person vs bot) because pages made
 through an internal integration token are attributed to the bot, while pages made
@@ -329,7 +331,7 @@ def sync(*, full: bool = False, bodies: bool = True) -> dict:
             skipped_rows += 1
         elif prev and prev.get("edited") and prev["edited"] == entry["edited"] \
                 and ("body" in prev or not bodies) \
-                and not (bodies and _needs_blocks(prev)):
+                and not (bodies and _needs_blocks(prev, _verdict(entry, prev, decided))):
             if "body" in prev:
                 entry["body"] = prev["body"]
             if "blocks" in prev:
@@ -365,14 +367,28 @@ def sync(*, full: bool = False, bodies: bool = True) -> dict:
 _LABEL_LINE = re.compile(r"^\s*>\s*\[![^\]\s]+\]", re.MULTILINE)
 
 
-def _needs_blocks(prev: dict) -> bool:
-    """A page cached before block structure was kept, whose body shows a label.
+def _verdict(entry: dict, prev: dict, decided: dict) -> str:
+    """The verdict this run would give an unchanged page, from its cached body
+    and THIS run's properties and decisions (a page marked Mixed since it was
+    last read counts as mixed now). No request: the body is the cached one."""
+    return authorship({**entry, "body": prev.get("body") or ""}, decided)
 
-    Those are re-read once even though unchanged, so their labels count. Every
-    other old-shape page keeps its cached body: it carries no label to read,
-    and re-reading ~4,000 bodies to learn that would cost an hour of requests.
-    It gains its blocks the next time it is edited."""
-    return "blocks" not in prev and bool(_LABEL_LINE.search(prev.get("body") or ""))
+
+def _needs_blocks(prev: dict, verdict: str = "") -> bool:
+    """An unchanged page cached before block structure was kept, that needs it.
+
+    Two kinds are re-read once even though unchanged: a page whose body shows a
+    label, so its labels count; and a page whose verdict is `mixed`, because a
+    mixed page is cut into spans and without an outline it is one `unknown`
+    span a label added later could never reach (ADR-0036, backfill). Re-reading
+    writes `blocks`, so the next run reuses it: the backfill converges in one
+    run and later runs cost nothing extra. Every other old-shape page keeps its
+    cached body: it carries no label to read and is not spanned, and
+    re-reading ~4,000 bodies to learn that would cost an hour of requests. It
+    gains its blocks the next time it is edited."""
+    if "blocks" in prev:
+        return False
+    return verdict == "mixed" or bool(_LABEL_LINE.search(prev.get("body") or ""))
 
 
 def _write_json(name: str, blob) -> Path:

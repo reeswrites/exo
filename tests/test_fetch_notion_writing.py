@@ -143,6 +143,45 @@ def test_an_unchanged_page_is_not_re_read(root, monkeypatch):
     assert calls["blocks"] == 1 and blob["pages"]["a"]["body"] == "body"
 
 
+def test_a_mixed_page_cached_without_an_outline_is_re_read_once(root, monkeypatch):
+    # Cached before ADR-0036: no `blocks`. A mixed page must gain its outline
+    # (else it stays one unknown span); a human page and a mixed page that
+    # already has one are not re-read; and the backfill converges.
+    pages = [_page("m", authorship="Mixed"), _page("h"), _page("k", authorship="Mixed")]
+    _stub(monkeypatch, pages)
+    blob = fw.sync()
+    for pid in ("m", "h"):
+        del blob["pages"][pid]["blocks"]
+    fw._write_json("pages.json", blob)
+
+    calls = _stub(monkeypatch, pages)
+    blob = fw.sync()
+    assert calls["blocks"] == 1
+    assert "blocks" in blob["pages"]["m"] and blob["pages"]["m"]["authorship"] == "mixed"
+    assert "blocks" not in blob["pages"]["h"] and blob["pages"]["h"]["body"] == "body"
+    fw._write_json("pages.json", blob)
+
+    calls = _stub(monkeypatch, pages)
+    fw.sync()
+    assert calls["blocks"] == 0
+
+
+def test_a_page_under_a_mixed_path_is_backfilled_too(root, monkeypatch):
+    monkeypatch.setenv("EXO_NOTION_WRITING_MIXED", "Research Log")
+    log = {"object": "page", "id": "log", "parent": {"type": "workspace"},
+           "last_edited_time": "2026-08-20T10:00:00.000Z",
+           "properties": {"title": {"type": "title", "title": [{"plain_text": "Research Log"}]}}}
+    entry = _page("r", db=None)
+    entry["parent"] = {"type": "page_id", "page_id": "log"}
+    _stub(monkeypatch, [log, entry])
+    blob = fw.sync()
+    assert blob["pages"]["r"]["authorship"] == "mixed"
+    del blob["pages"]["r"]["blocks"]
+    fw._write_json("pages.json", blob)
+    calls = _stub(monkeypatch, [log, entry])
+    assert "blocks" in fw.sync()["pages"]["r"] and calls["blocks"] == 1
+
+
 def test_a_same_minute_edit_is_re_read_next_run(root, monkeypatch):
     _stub(monkeypatch, [_page("a")])
     monkeypatch.setattr(api, "_same_minute", lambda edited, now=None: True)

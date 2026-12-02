@@ -80,7 +80,8 @@ one it is in.
    note rows and ids, byte-identical atoms and atom ids. A page cached before
    `blocks` existed loads as it always did; a mixed one is a single `unknown`
    span. The fetch re-reads an unchanged old-shape page only when its body shows
-   a label line; every other page gains its outline the next time it is edited.
+   a label line or (since 2026-12-02, below) its verdict is mixed; every other
+   page gains its outline the next time it is edited.
 
 7. **`t1_span` is held by default.** The shipped manifests declare it `hold`.
    An instance whose manifest does not mention it fails its publish (fail
@@ -142,6 +143,24 @@ listed but never grounds.**
 
 The same mark covers a human page carrying `[!claude]` blocks: its row did not
 ground either, and its body holds Claude's words.
+
+## Mixed pages backfill their outline — 2026-12-02
+
+On the live cache only 37 of 5,002 pages carried `blocks`, and 496 of the 509
+mixed pages had none: they were fetched before outlines were kept, and the
+fetch reused any unchanged page whose body showed no label line (decision 6).
+Each stayed one `unknown` span, so a `[!rees]` label the owner then added in
+Notion could never count until he also edited that page some other way.
+
+The fetch now also re-reads an unchanged page with no `blocks` when its verdict
+is `mixed` (`_needs_blocks`), the verdict computed from this run's properties,
+decisions and `mixed_paths` over the cached body, so no request is spent
+deciding. Re-reading writes `blocks`, so the next run reuses it: a one-time
+backfill that converges in one run. The first run costs one block-tree read per
+such page, about 500 pages at ~2.7 requests each on the Research Log's shape,
+roughly 1,300 requests or 7–8 minutes at Notion's ~3 req/s. Later runs cost
+nothing extra. Unlabeled human, ai and unreviewed pages are not re-read and
+read exactly as before; on a mixed page an unlabeled block stays `unknown`.
 
 ## Alternatives
 
