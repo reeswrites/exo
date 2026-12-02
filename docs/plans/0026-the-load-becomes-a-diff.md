@@ -21,7 +21,8 @@ keys, per-row diffs, updates — is phase 3, and phase 3 is optional.
 *Phases 0, 1, 2 and 4 are shipped as of 2026-09-06. Phase 3 shipped 2026-12-01
 for every table with a verified key, and not the way the phase 3 section below
 sketches it: no buckets, a keyed read of the whole changed table instead. See
-ADR-0026, "Phase 3, as built". `t0_music` is still out.*
+ADR-0026, "Phase 3, as built". `t0_music` and `t0_music_day` followed on
+2026-12-01 — ADR-0026, "Phase 3, music".*
 
 Do the phases in order. Each one is useful shipped alone.
 
@@ -310,8 +311,8 @@ forced it was the notes lane, not the nightly: `t2_atom` and `t1_notes` reloaded
 on every fire, ~50,000 rows each, and three fires plus a nightly spent the day.
 The bucketing below was not needed for those tables: they have a verified
 unique key, so the diff reads `rowid, key, row_hash` for the whole table (rows
-read, the cheap meter) and deletes by rowid. Bucketing remains the likelier
-answer for `t0_music`, which is still out. The project tables needed no UPDATE:
+read, the cheap meter) and deletes by rowid. `t0_music` needed no buckets
+either: putting `created` in its key was enough. The project tables needed no UPDATE:
 delete-and-insert bills the same.*
 
 Phase 2's meter says which tables reload often and are big. Expect `t0_music`
@@ -401,7 +402,7 @@ last word.
 | 0 — the meter | an hour | ✅ shipped 2026-09-01 |
 | 1 — the digest | a day | ✅ shipped 2026-09-01 |
 | 2 — skip unchanged tables | the real one | ✅ shipped 2026-09-06 |
-| 3 — row-level diff | only what the meter justifies | ✅ shipped 2026-12-01 for keyed tables; `t0_music` still out |
+| 3 — row-level diff | only what the meter justifies | ✅ shipped 2026-12-01 for keyed tables; music 2026-12-01 |
 | 4 — the notes lane | free | ✅ falls out of 2 |
 
 ## What would make me stop, and where it did not matter

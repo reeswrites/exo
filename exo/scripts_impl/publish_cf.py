@@ -28,8 +28,9 @@ Bundle layout under zones/_serve/cf/:
                       applies in front of that table's own data (ADR-0026)
     data/<table>.sql  batched INSERTs, one file per table
     rows/<table>.jsonl  per-row key + digest + rendered tuple, for the tables
-                      whose key this run verified unique — what the row diff
-                      plans from (ADR-0026 phase 3). Never read by a reload.
+                      whose key this run verified (no two different rows
+                      share one) — what the row diff plans from (ADR-0026
+                      phase 3). Never read by a reload.
     diff-tables.txt   which tables have a rows/ file, i.e. may be diffed
     d1diff.py         the row diff itself, stdlib-only, run by import.sh
     vectors.f32       row-major float32, atom vectors then note vectors
@@ -224,6 +225,25 @@ def _oversized_row(table, header, names, row, h) -> list[str]:
     return out
 
 
+# What the row diff keys a table on (ADR-0026 §1, phase 3). Every table that
+# carries the envelope keys on (id, origin_ref); these two do not.
+#
+# `t0_music` because its id hashes the PAYLOAD — artist/album/track — so every
+# repeat play of one track shares (id, origin_ref), 33,300 of 42,930 rows on the
+# 2026-11-24 bundle. The play time lives in the envelope as `created`, and with
+# it in the key the 42,930 rows have 42,906 distinct keys. The other 24 are
+# scrobbles logged twice in the same minute: whole-row copies, which the diff
+# treats as interchangeable (see the repeat check in `_emit_table`).
+#
+# `t0_music_day` because it is derived at publish time and has no id at all. Its
+# `day` is unique by construction (`_music_day_rows` groups on it).
+_DIFF_KEY = {
+    "t0_music": ("id", "origin_ref", "created"),
+    "t0_music_day": ("day",),
+}
+_DEFAULT_DIFF_KEY = ("id", "origin_ref")
+
+
 def _key_value(v):
     """A key cell as D1 will hand it back in JSON: what `_sql_literal` renders,
     before it is rendered. The row diff matches the bundle's keys against D1's,
@@ -291,28 +311,36 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
     lines = [f'DELETE FROM "{table}";']  # re-import is idempotent
 
     # The key the row diff uses, checked rather than assumed (ADR-0026 §1). Since
-    # phase 3 it decides something: a table whose key is unique in THIS bundle
-    # ships a per-row sidecar and may be diffed; any other table keeps phase 2's
-    # skip-or-reload. The answer from the 2026-09-03 nightly is not the one the
-    # ADR first inferred. The served `t1_notes` key IS unique: publish.py's 3,444 rows
-    # against 1,984 distinct ids describes the whole record, and the published
-    # slice is a different, smaller set of rows. `t0_music` is the collision —
-    # 32,544 of 41,601 rows share a key — because the id hashes the sorted PAYLOAD
-    # (`provenance.py:60`) and a scrobble's payload is artist/album/track, while
-    # the play time lives in the envelope as `created`. Every repeat play of one
-    # track therefore lands on one (id, origin_ref). That is by design, not a
-    # defect: `csv_sources.py:100` explains why the scrobble stream splices on
-    # time instead of merging on a key. It does mean phase 3 cannot key that
-    # table this way, and it does not: t0_music fails this check on every run and
-    # reloads whole when it moves.
-    key_at = [names.index(c) for c in ("id", "origin_ref") if c in names]
-    seen: set[tuple] = set()
-    duplicate_keys = 0
+    # phase 3 it decides something: a table whose key holds in THIS bundle ships
+    # a per-row sidecar and may be diffed; any other table keeps phase 2's
+    # skip-or-reload. "Holds" means no two DIFFERENT rows share a key. Two
+    # identical rows may — they have one digest, so the diff's multiset match
+    # (d1diff.plan) keeps as many copies as the bundle has and cannot confuse
+    # them. A key shared by rows that differ is what would let a 31-bit digest
+    # collision inside one key pass for a kept row, so it disqualifies the table.
+    key_cols = _DIFF_KEY.get(table, _DEFAULT_DIFF_KEY)
+    key_at = [names.index(c) for c in key_cols if c in names]
+    first_hash: dict[tuple, int] = {}
+    duplicate_keys = 0   # rows whose key another, DIFFERENT row already has
+    repeated_rows = 0    # rows that are a whole copy of an earlier one
     # One record per row for the diff: its key, its digest, and the exact tuple
     # the reload would insert, so a diffed row is the reloaded row byte for byte.
-    # Collected only where a full key exists; written only if it proves unique.
-    keyed = len(key_at) == 2
+    # Collected only where the full key exists; written only if it holds.
+    keyed = len(key_at) == len(key_cols)
     side: list[str] = []
+
+    def _check_key(r, h):
+        nonlocal duplicate_keys, repeated_rows
+        if not key_at:
+            return
+        k = tuple(r[i] for i in key_at)
+        was = first_hash.get(k)
+        if was is None:
+            first_hash[k] = h
+        elif was == h:
+            repeated_rows += 1
+        else:
+            duplicate_keys += 1
 
     digest = 0
     batch: list[str] = []
@@ -337,17 +365,9 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
                 side.append(json.dumps(
                     {"k": [_key_value(r[i]) for i in key_at], "h": h,
                      "stmts": pieces}, ensure_ascii=False))
-            if key_at:
-                k = tuple(r[i] for i in key_at)
-                duplicate_keys += k in seen
-                seen.add(k)
+            _check_key(r, h)
             continue
-        if key_at:
-            k = tuple(r[i] for i in key_at)
-            if k in seen:
-                duplicate_keys += 1
-            else:
-                seen.add(k)
+        _check_key(r, h)
         if keyed:
             side.append(json.dumps(
                 {"k": [_key_value(r[i]) for i in key_at], "h": h, "v": tup},
@@ -364,10 +384,10 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
 
     (out_dir / f"{table}.sql").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    # Diff-eligible only on evidence from this run's own rows: both key columns
-    # present, no two rows sharing a key, and something to diff. Everything else
-    # — t0_music, whose repeat plays share a key; t0_music_day, which has no
-    # id at all; an empty table — keeps phase 2's skip-or-reload.
+    # Diff-eligible only on evidence from this run's own rows: every key column
+    # present, no two different rows sharing a key, and something to diff.
+    # Everything else — a table missing a key column, a key that turns out not to
+    # hold, an empty table — keeps phase 2's skip-or-reload.
     diff = keyed and duplicate_keys == 0 and len(rows) > 0
     if diff and rows_dir is not None:
         rows_dir.mkdir(parents=True, exist_ok=True)
@@ -390,6 +410,7 @@ def _emit_table(con, parquet, table, out_dir, ddl_dir=None, *,
         "shape": shape,
         "key": [names[i] for i in key_at],
         "duplicate_keys": duplicate_keys,
+        "repeated_rows": repeated_rows,
         "diff": diff and rows_dir is not None,
     }
 
@@ -1303,15 +1324,19 @@ def run() -> int:
             schema.append(ddl)
             tables[p.stem] = info
             # The duplicate count is reported, never fatal. ADR-0026 §1 keys the
-            # row diff on (id, origin_ref) and CHECKS rather than assumes it —
-            # this is that check, and since phase 3 its answer decides whether
-            # the table ships rows/<table>.jsonl and may be diffed. A table with
-            # duplicates is not wrong; it just reloads whole when it moves.
+            # row diff (on `_DIFF_KEY`, (id, origin_ref) by default) and CHECKS
+            # rather than assumes it — this is that check, and since phase 3 its
+            # answer decides whether the table ships rows/<table>.jsonl and may
+            # be diffed. A table with duplicates is not wrong; it just reloads
+            # whole when it moves. Whole-row copies are not duplicates of a key
+            # (see `_emit_table`); they are counted so the number is visible.
             dup = info["duplicate_keys"]
+            rep = info.get("repeated_rows", 0)
             print(f"  D1  {p.stem:<18}{info['rows']:>8,} rows"
-                  + (f"   — {dup:,} rows share a key with another; "
+                  + (f"   — {dup:,} rows share a key with a different row; "
                      "reloads whole when it moves"
-                     if dup else ""))
+                     if dup else "")
+                  + (f"   ({rep:,} whole-row copies)" if rep else ""))
             if p.stem == "t0_music":
                 ddl, info = _emit_music_day(con, p, out / "data",
                                             ddl_dir=out / "ddl",
@@ -1379,6 +1404,7 @@ def run() -> int:
             "d1_rows_total": sum(i["rows"] for i in tables.values()),
             # What a diff would key on, and whether it could (ADR-0026 §1).
             "d1_keys": {t: {"key": i["key"], "duplicate_keys": i["duplicate_keys"],
+                            "repeated_rows": i.get("repeated_rows", 0),
                             "diff": i.get("diff", False)}
                         for t, i in tables.items()},
             # The DDL fingerprint every row's hash carries. Recorded so a run that

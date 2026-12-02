@@ -112,9 +112,11 @@ prefixed `wh_` are protected, which is where the audit log lives.
 It also writes as little as it can, because D1's free tier allows 100,000 rows
 written a day and bills every index entry as one (ADR-0026). It asks D1 what it
 holds first. A table that already matches is left alone. A table that changed
-is diffed row by row where the bundle verified its key unique — only the rows
-that moved are deleted and inserted — and rewritten whole where it did not
-(`t0_music`), or where a diff would not be cheaper. The diff runs `python3`
+is diffed row by row where the bundle verified its key — only the rows that
+moved are deleted and inserted — and rewritten whole where it could not, or
+where a diff would not be cheaper. Most tables key on `(id, origin_ref)`;
+`t0_music` adds the play time, so a night of new scrobbles writes those plays
+and not the whole stream. The diff runs `python3`
 (standard library only); without one, changed tables are rewritten whole. The
 last line reports rows written by wrangler's own count. Either way the rows and
 digest of every table are read back at the end, and a table that does not match

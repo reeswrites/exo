@@ -246,7 +246,7 @@ npx wrangler secret put AUTH_TOKEN           # openssl rand -hex 32
 ```
 
 then publish a bundle into it (`exo publish --cf`, then `import.sh`, which writes
-only the tables and rows that changed — ADR-0026), and give
+only the tables and rows that changed, new scrobbles included — ADR-0026), and give
 your client the Worker's URL and that token. Any MCP client works the same way;
 which one is in front of you is the client's business, not the record's
 (ADR-0013, ADR-0031).
