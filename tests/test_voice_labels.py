@@ -396,15 +396,28 @@ def test_a_listed_mixed_note_gets_a_search_vector_from_its_whole_body(monkeypatc
     monkeypatch.setattr(t2, "_ready", lambda *a: True)
     monkeypatch.setattr(t2, "read_source", lambda sql, *a: list(
         source["t1_span"] if "t1_span" in sql else source["t1_notes"]))
-    seen_sql = []
-
-    def read(sql, *a):
-        seen_sql.append(sql)
-        return [("m1", "Claude's words and his"), ("s1", "whole mixed body"), ("m1", "a version")]
-    monkeypatch.setattr(t2, "read", read)
+    monkeypatch.setattr(t2, "_listed_notes", lambda: [
+        ("m1", "Claude's words and his"), ("s1", "whole mixed body"), ("m1", "a version")])
     monkeypatch.setattr(t2.embed, "embed_texts", lambda texts: [[float(len(t))] for t in texts])
     rows = {r.id: r for r in t2.embed_notes()}
     assert set(rows) == {"g1", "s1", "m1"}
     assert rows["s1"].payload["vec"] == [float(len("his verified span"))], "spans win"
     assert all(r.grounds is False for r in rows.values())
-    assert "NOT grounds" in seen_sql[0] and "author = 'human'" in seen_sql[0]
+
+
+def test_listed_notes_are_read_without_the_catalog_file(tmp_path, monkeypatch):
+    """A rebuild on a fresh checkout runs T2 before the catalog file exists. The
+    first CI rebuild after engine #75 died opening it."""
+    import duckdb
+    from exo import catalog, t2
+    t1 = tmp_path / "t1"
+    t1.mkdir()
+    duckdb.sql(f"""COPY (SELECT * FROM (VALUES
+        ('m1', 'mixed body', false, 'human'), ('g1', 'his', true, 'human'),
+        ('a1', 'machine body', false, 'machine'), ('e1', '', false, 'human'))
+        t(id, body, grounds, author)) TO '{t1}/notes.parquet' (FORMAT parquet)""")
+    monkeypatch.setitem(catalog._TIER_DIR, "t1", t1)
+    monkeypatch.setattr(t2.config, "CATALOG", tmp_path / "no-such-catalog.duckdb")
+    assert t2._listed_notes() == [("m1", "mixed body")]
+    monkeypatch.setitem(catalog._TIER_DIR, "t1", tmp_path / "empty")
+    assert t2._listed_notes() == []

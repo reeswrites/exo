@@ -23,8 +23,10 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import config, embed, io
-from .api import read, read_source
+import duckdb
+
+from . import catalog, config, embed, io
+from .api import read_source
 from .provenance import Row
 
 
@@ -221,6 +223,32 @@ def embed_atoms(atom_rows: list[Row]) -> list[Row]:
 
 
 # ─────────────────────────── note_vec (embed) ────────────────────────
+def _listed_notes() -> list[tuple]:
+    """(id, body) of every human note that does not ground — a Mixed page, or one
+    carrying [!claude] blocks (ADR-0036, "Listed, not grounding").
+
+    Read straight from the t1 notes parquet in a fresh in-memory connection, the
+    way `read_source` reads, and NOT through `api.read`: that opens the
+    persistent catalog file, which a rebuild on a fresh checkout has not built
+    yet (the catalog is written after T2). The first CI rebuild after engine
+    #75 died on exactly that."""
+    path = catalog._TIER_DIR["t1"] / "notes.parquet"
+    if not path.exists():
+        return []
+    con = duckdb.connect(":memory:")
+    try:
+        lit = str(path).replace("'", "''")
+        cols = {c for (c, *_) in con.execute(
+            f"DESCRIBE SELECT * FROM read_parquet('{lit}')").fetchall()}
+        if not {"id", "body", "grounds", "author"} <= cols:
+            return []
+        return con.execute(
+            f"SELECT id, body FROM read_parquet('{lit}') WHERE NOT grounds "
+            "AND author = 'human' AND body <> '' ORDER BY id").fetchall()
+    finally:
+        con.close()
+
+
 def embed_notes() -> list[Row]:
     """t2_note_vec: one 384-d vector per note (raw + refined), keyed by note id.
 
@@ -245,15 +273,13 @@ def embed_notes() -> list[Row]:
     # A page the owner wrote WITH Claude, nothing of it verified his, is listed
     # but never grounds (ADR-0036, "Listed, not grounding"). With no grounding
     # span it would have no vector, and search could never find it. So it is
-    # embedded from its whole body: the one place a non-grounding row is read,
-    # through `read` rather than `read_source`, and only to be FOUND. The vector
+    # embedded from its whole body: the one place a non-grounding row is read
+    # by a t2 producer (`_listed_notes`, not `read_source`), and only to be FOUND. The vector
     # is t2 and grounds nothing; the sidecar marks the hit `grounds: false` and
     # the read surface never quotes such a note as the owner's (worker
     # tools.js). author = 'human' keeps ai pages out: they were never findable.
     have = {r[0] for r in rows}
-    listed = list({r[0]: r for r in read(
-        "SELECT id, body FROM t1_notes WHERE NOT grounds AND author = 'human' "
-        "AND body <> '' ORDER BY id") if r[0] not in have}.values())
+    listed = list({r[0]: r for r in _listed_notes() if r[0] not in have}.values())
     if listed:
         rows = sorted(list(rows) + listed, key=lambda r: r[0])
     texts = [(b or "")[:2000] for _id, b in rows]
