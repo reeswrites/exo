@@ -210,10 +210,12 @@ def embed_atoms(atom_rows: list[Row]) -> list[Row]:
     embeds nothing new and regenerates identically (`wh verify`-clean). This is
     the substrate the on-ask engine traverses — near, clusters, collisions are
     computed from it live, not stored as a tier."""
-    # Cap at 2000 chars for embedding only (the full span stays in t2_atom). A
-    # few notes have no blank line → one 11k-char atom; uncapped, fastembed pads
-    # the whole batch to it and throughput collapses (second-brain's cap, too).
-    texts = [r.payload["text"][:2000] for r in atom_rows]
+    # The model reads a CONTEXTUAL atom — the note's title, then the span —
+    # normalized and capped (embed.atom_input, ADR-0038); the full verbatim span
+    # stays in t2_atom. The cap matters: a few notes have no blank line → one
+    # 11k-char atom; uncapped, fastembed pads the whole batch to it and
+    # throughput collapses (second-brain's cap, too).
+    texts = [embed.atom_input(r.payload.get("title"), r.payload["text"]) for r in atom_rows]
     vecs = embed.embed_texts(texts)
     return [
         Row(tier="t2", zone="atom_vec", source="warehouse.embed", author="machine",
@@ -252,8 +254,8 @@ def _listed_notes() -> list[tuple]:
 def embed_notes() -> list[Row]:
     """t2_note_vec: one 384-d vector per note (raw + refined), keyed by note id.
 
-    Read through the wall (t1_notes) — independent of the atom pass. Body capped at
-    2000 chars for embedding (same reason as atoms: fastembed pads a batch to its
+    Read through the wall (t1_notes) — independent of the atom pass. Body
+    normalized (embed.normalize, ADR-0038) then capped at 2000 chars for embedding (same reason as atoms: fastembed pads a batch to its
     longest text, and one long note would tank throughput). Vectors come from the
     content-addressed cache, so a re-run embeds nothing new and regenerates
     identically (`wh verify`-clean). This is the substrate for note-LEVEL semantic
@@ -282,7 +284,7 @@ def embed_notes() -> list[Row]:
     listed = list({r[0]: r for r in _listed_notes() if r[0] not in have}.values())
     if listed:
         rows = sorted(list(rows) + listed, key=lambda r: r[0])
-    texts = [(b or "")[:2000] for _id, b in rows]
+    texts = [embed.embed_input(b or "") for _id, b in rows]   # normalize, then cap
     vecs = embed.embed_texts(texts)
     return [
         Row(tier="t2", zone="note_vec", source="warehouse.embed", author="machine",
@@ -300,14 +302,15 @@ def embed_posts() -> list[Row]:
     1,087,978 rows cannot happen here. The publish-time assertion still runs; a
     guarantee nobody checks is a guarantee for exactly as long as nobody breaks it.
 
-    Embedded text is title + description + the opening of the body. The
+    Embedded text is title + description + the opening of the body, normalized
+    and capped at 2000 chars (ADR-0038). The
     description is the post's own abstract — the sharpest sentence it has about
     itself — so it earns its place ahead of 1,800 chars of prose.
     """
     rows = read_source(
         "SELECT id, title, description, body FROM t1_post ORDER BY id"
     )
-    texts = [f"{t}. {d}\n\n{(b or '')[:1800]}" for _id, t, d, b in rows]
+    texts = [embed.embed_input(f"{t or ''}. {d or ''}\n\n{(b or '')[:8000]}") for _id, t, d, b in rows]
     vecs = embed.embed_texts(texts)
     return [
         Row(tier="t2", zone="post_vec", source="warehouse.embed", author="machine",
@@ -324,8 +327,8 @@ def embed_saves() -> list[Row]:
     bookmark's title is often a page's marketing ("You won't believe..."). Embedded
     after the title, in order: the owner's `note` (theirs, so first), the saved
     post's own `post_text` (a tweet or a Substack note IS its content), then the
-    page's `excerpt`. Capped at 1,500 chars for the same batch-padding reason as
-    notes.
+    page's `excerpt`. Normalized, then capped at 1,500 chars for the same
+    batch-padding reason as notes.
 
     Searched from `saves` only. These are other people's pages, so they get a
     blob of their own (publish_cf `_emit_save_vectors`) rather than joining the
@@ -334,8 +337,9 @@ def embed_saves() -> list[Row]:
     rows = read_source(
         "SELECT id, title, note, post_text, excerpt FROM t0_raindrop ORDER BY id"
     )
-    texts = [". ".join(p for p in ((t or "").strip(), (n or "").strip(), (x or "").strip(),
-                                   (e or "").strip()) if p)[:1500]
+    texts = [embed.embed_input(". ".join(p for p in ((t or "").strip(), (n or "").strip(),
+                                                     (x or "").strip(), (e or "").strip()) if p),
+                               1500)
              for _id, t, n, x, e in rows]
     vecs = embed.embed_texts(texts)
     return [
