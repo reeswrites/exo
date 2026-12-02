@@ -312,6 +312,11 @@ def test_the_fetch_rereads_an_old_shape_page_only_when_its_body_shows_a_label():
     assert fnw._needs_blocks({"body": "    > [!quote] src"})
     assert not fnw._needs_blocks({"body": "> an ordinary quote"})
     assert not fnw._needs_blocks({"body": "> [!claude] x", "blocks": []})
+    # A mixed page needs its outline even with no label in it yet; a human
+    # one does not, and nothing that already has an outline is re-read.
+    assert fnw._needs_blocks({"body": "plain"}, "mixed")
+    assert not fnw._needs_blocks({"body": "plain"}, "human")
+    assert not fnw._needs_blocks({"body": "plain", "blocks": []}, "mixed")
 
 
 def test_outline_keeps_ids_types_text_and_children_but_not_child_pages():

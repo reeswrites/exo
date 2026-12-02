@@ -83,7 +83,10 @@ its words are found verbatim in his chat turns or human pages. Unlabeled blocks
 take the page verdict: his on a human page, Claude's on an ai page, `unknown`
 (never his) on a mixed page. A mixed page stays listed and searchable, marked
 `mixed`, but never grounds and is never quoted as yours. A page with no labels
-reads exactly as before.
+reads exactly as before. Spans need the page's block outline, which the fetch
+caches beside the body; a mixed page cached before outlines existed is re-read
+once on the next fetch to get one (about 1,300 Notion requests the first time,
+none after), so labels you add to it can count.
 `t1_span` is held until you declare otherwise.
 
 **Standing memories are a zone of their own** (ADR-0030). One fact, preference
