@@ -24,7 +24,9 @@ db.exec(readFileSync(path.join(CF, "schema.sql"), "utf8"));
 // because prepare() checks references and never touches a row.
 for (const [table, cols] of Object.entries({
   t0_event: ["id", "title", "feed", "venue", "location", "free", "url", "start", "description", "created"],
-  t0_chat_topic: ["id", "title", "landed", "turns", "his_turns", "last_seen", "started", "summary", "summary_by", "created"],
+  // No `summary`/`summary_by` (ADR-0040): the shim proves no tool still names
+  // them, so the columns can leave the projection once this worker is deployed.
+  t0_chat_topic: ["id", "title", "landed", "turns", "his_turns", "last_seen", "started", "created"],
   t1_taste: ["id", "kind", "key", "value", "created"],
   t0_taste_derived: ["id", "kind", "text", "created"],
   t0_release: ["id", "artist", "title", "release_date", "url", "label", "art", "mbid",

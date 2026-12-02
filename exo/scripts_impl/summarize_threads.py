@@ -1,5 +1,14 @@
 """`wh summarize-threads` — a distillation of the long conversations.
 
+RETIRED (ADR-0040). `exo summarize-threads` is a no-op and `publish` no longer
+joins `cache/thread_summary.parquet` onto t0_chat_topic. What this wrote was a
+small model's third-person account of the owner ("They decided to ..."), and
+served, it was machine prose describing him — the thing the surface promises
+never to carry. Better-written chat digests now live upstream, in the owner's
+own notes. The module is kept as the record of what was tried and why it was
+constrained the way it was; nothing calls `run()`, and the cache it left on
+disk is left alone. Everything below describes the retired behaviour.
+
 Poke asked where the owner's thinking landed on the 80-turn rabbit holes, not
 just what they were called. `landed` answers that verbatim, but a closing turn is where a
 conversation stopped, which is not always where it arrived.

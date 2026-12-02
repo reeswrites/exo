@@ -104,7 +104,7 @@ TOOL_ZONES: dict[str, Reads] = {
     # Confirmed rows only reach the projection (ADR-0030); the zone is the answer.
     "memories": Reads(required=("t1_memory",)),
     # Three of its four include-modes are turns. A `thread` that can only ever
-    # return the title and the distillation is not this tool with less in it.
+    # return the title and the closing words is not this tool with less in it.
     "thread": Reads(required=("t0_chat", "t0_chat_topic")),
     # ── culture ───────────────────────────────────────────────────────────────
     "verdicts": Reads(required=("t1_verdicts",)),

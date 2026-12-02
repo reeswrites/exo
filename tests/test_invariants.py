@@ -400,3 +400,67 @@ def test_load_env_reads_the_export_spelling(tmp_path, monkeypatch):
     import os
     assert os.environ["A_KEY"] == "one"
     assert os.environ["B_KEY"] == "two"
+
+
+def test_served_chat_topics_carry_no_machine_summary(tmp_path, monkeypatch):
+    """ADR-0040: a small model's account of the owner's chats never leaves.
+
+    Publish used to LEFT JOIN `cache/thread_summary.parquet` onto t0_chat_topic,
+    so 2-3 third-person sentences an 8B model wrote about him ("They decided
+    to ...") went out beside his own closing words. Asserted with the cache
+    PRESENT and matching every title: the retirement must not depend on the
+    cache happening to be missing, or the first night it is restored from the
+    mirror puts the prose back.
+
+    The columns stay, typed and NULL, so the table's shape — and every row's
+    digest-carried shape — does not move under a worker that still selects them.
+    """
+    import duckdb
+    from exo import config
+    from exo.scripts_impl import publish
+
+    monkeypatch.setattr(config, "CACHE", tmp_path)
+    con = duckdb.connect()
+    con.execute("""
+        CREATE TABLE t0_chat_topic AS SELECT * FROM (VALUES
+            ('a', 'Rent or buy', 'I will rent for now.', 40, 20,
+             strftime(current_date, '%Y-%m-%d')),
+            ('b', 'Old thread', 'Done.', 3, 2, '2001-01-01'),
+            ('c', 'Held thread', 'Private.', 9, 5, strftime(current_date, '%Y-%m-%d'))
+        ) v(id, title, landed, turns, his_turns, last_seen)""")
+    con.execute(f"""
+        COPY (SELECT * FROM (VALUES
+            ('k1', 'Rent or buy', 'They decided to rent.', 'some-8b-model', 'v4'),
+            ('k3', 'Held thread', 'They talked about it.', 'some-8b-model', 'v4')
+        ) v(key, title, summary, model, version))
+        TO '{tmp_path / "thread_summary.parquet"}' (FORMAT PARQUET)""")
+
+    sql, params = publish._chat_topic_select(
+        {"chat_topics": {"window_days": 90, "hold_titles": ["Held thread"]}})
+    rel = con.execute(sql, params)
+    cols = [d[0] for d in rel.description]
+    rows = [dict(zip(cols, r)) for r in rel.fetchall()]
+
+    assert [r["title"] for r in rows] == ["Rent or buy"]   # window and holds unchanged
+    assert rows[0]["landed"] == "I will rent for now."     # his words still ship
+    assert {"summary", "summary_by"} <= set(cols)          # shape is stable...
+    assert all(r["summary"] is None and r["summary_by"] is None for r in rows)  # ...and empty
+    assert "thread_summary" not in sql                     # the cache is not even read
+
+
+def test_published_chat_topics_carry_no_machine_summary():
+    """The same rule at the projection, for whatever bundle is on disk."""
+    from exo import config
+    p = config.SERVE / "t0_chat_topic.parquet"
+    if not p.exists():
+        return
+    t = pq.read_table(p)
+    if "summary" in t.schema.names:
+        assert all(v is None for v in t.column("summary").to_pylist())
+
+
+def test_summarize_threads_is_retired(capsys):
+    """An instance pipeline that still calls it gets a no-op, not a failure."""
+    from exo import cli
+    assert cli.main(["summarize-threads"]) == 0
+    assert "retired" in capsys.readouterr().out

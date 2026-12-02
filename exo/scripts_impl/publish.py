@@ -610,43 +610,7 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
                 # decision this file should be able to express.
                 sql, params = _memory_select(con, manifest)
             elif zone == "t0_chat_topic" and _has_column(con, "t0_chat_topic", "last_seen"):
-                # Attach the machine distillation. The columns are emitted
-                # ALWAYS, null when no cache exists — a schema that changes
-                # depending on whether a model has run yet is how "no such
-                # column: summary" reaches production the first night a token is
-                # missing. Same failure the empty-zone payload columns caused.
-                ct = manifest.get("chat_topics", {})
-                window = int(ct.get("window_days", 90))
-                hold_titles = list(ct.get("hold_titles", [])) or [""]
-                # exists() is not enough. A failed R2 fetch leaves a zero-byte
-                # file that passes exists() and then dies inside DuckDB with
-                # "Invalid Input Error" partway through publishing — a missing
-                # optional input taking down the whole nightly.
-                cache = config.CACHE / "thread_summary.parquet"
-                usable = cache.exists() and cache.stat().st_size > 0
-                if usable:
-                    try:
-                        con.execute(f"SELECT 1 FROM read_parquet('{cache}') LIMIT 1")
-                    except Exception as exc:
-                        print(f"  thread summaries unreadable ({str(exc)[:60]}) — publishing without")
-                        usable = False
-                if usable:
-                    src = f"""
-                        SELECT t.*, s.summary AS summary, s.model AS summary_by
-                        FROM t0_chat_topic t
-                        LEFT JOIN read_parquet('{cache}') s ON s.title = t.title
-                    """
-                else:
-                    src = """
-                        SELECT t.*, NULL::VARCHAR AS summary, NULL::VARCHAR AS summary_by
-                        FROM t0_chat_topic t
-                    """
-                sql = f"""
-                    SELECT * FROM ({src})
-                    WHERE last_seen >= strftime(current_date - INTERVAL {window} DAY, '%Y-%m-%d')
-                      AND NOT list_contains(?::VARCHAR[], title)
-                """
-                params = [hold_titles]
+                sql, params = _chat_topic_select(manifest)
             elif zone == "t0_event" and _has_column(con, "t0_event", "start"):
                 # Candidate events are a utility, not a record. They describe the
                 # world rather than the owner, they age out on a fixed date, and the
@@ -818,6 +782,35 @@ def run(dry_run: bool = False, only: list[str] | None = None) -> int:
         return 0
     finally:
         con.close()
+
+
+def _chat_topic_select(manifest: dict) -> tuple[str, list]:
+    """The served rows of t0_chat_topic: the window, minus the held titles.
+
+    No machine summary rides along any more (ADR-0040). Publish used to LEFT
+    JOIN `cache/thread_summary.parquet` onto every row — 2-3 sentences an 8B
+    model wrote about the owner in the third person ("They decided to ...") —
+    and the `thread` tool handed them to the reader beside his own words. That
+    is machine prose describing him on the served surface, which is exactly
+    what the voice rules forbid, and it was not even good prose. The cache is
+    no longer read here at all, so no run of `summarize-threads`, old or new,
+    can put a sentence back.
+
+    `summary` and `summary_by` are still emitted, always NULL, so the table's
+    shape does not move: a deployed worker that still selects them keeps
+    working, whichever of the D1 load and the worker deploy lands first. They
+    can be dropped once no deployed worker names them.
+    """
+    ct = manifest.get("chat_topics", {})
+    window = int(ct.get("window_days", 90))
+    hold_titles = list(ct.get("hold_titles", [])) or [""]
+    sql = f"""
+        SELECT t.*, NULL::VARCHAR AS summary, NULL::VARCHAR AS summary_by
+        FROM t0_chat_topic t
+        WHERE last_seen >= strftime(current_date - INTERVAL {window} DAY, '%Y-%m-%d')
+          AND NOT list_contains(?::VARCHAR[], title)
+    """
+    return sql, [hold_titles]
 
 
 def _attention_select(manifest: dict) -> tuple[str, list]:
