@@ -288,6 +288,9 @@ your confirmed standing memories, what you are currently circling, how current
 each source is, and what can be asked for. Pushed rather than pulled, because a pull-only surface cannot fix
 forgetting that something exists: asking for a thing requires already knowing it
 is there.
+Served twice from one file: as the `exo://brief` resource and as the `brief`
+tool (ADR-0041), which a client is told to call first, once per chat. The tool
+exists only because clients let you always-allow a tool and not a resource.
 
 ### procedure
 How the owner does a recurring thing, written by hand. Every other zone is

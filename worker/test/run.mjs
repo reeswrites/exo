@@ -32,7 +32,11 @@ const list = await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" }))
 // zone went empty. What the surface promises is the thing worth pinning.
 const surfaceDoc = JSON.parse(await (await env.VECTORS.get("surface.json")).text());
 const offered = (Array.isArray(surfaceDoc?.tools) ? surfaceDoc.tools : Object.keys(TOOLS)).slice().sort();
-const advertised = list.result.tools.map((t) => t.name).sort();
+// The brief is listed beside the engine's tools, not as one of them (ADR-0041):
+// it is always first and never subject to surface.json, so it is set aside here
+// and the engine's list is compared on its own.
+ok(list.result.tools[0]?.name === "brief", "the brief tool leads tools/list");
+const advertised = list.result.tools.map((t) => t.name).filter((n) => n !== "brief").sort();
 ok(advertised.length === offered.length && advertised.every((n, i) => n === offered[i]),
    `tools/list -> ${advertised.length} tools, exactly what surface.json offers (${offered.length})`);
 ok(offered.every((n) => TOOLS[n]), "every offered tool exists in this build");
@@ -50,6 +54,9 @@ if (withheld.length) {
 ok(list.result.tools.every((t) => t.description && t.inputSchema), "every tool has description + schema");
 const res = await (await post({ jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "warehouse://brief" } })).json();
 ok(/^# \S/.test(res.result.contents[0].text), "brief resource served from R2");
+const briefCall = await (await post({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "brief", arguments: {} } })).json();
+ok(briefCall.result?.content?.[0]?.text === res.result.contents[0].text,
+   "the brief tool returns exactly what the resource does (ADR-0041)");
 
 console.log("\n── procedures as resources (ADR-0016) ──");
 // Data-agnostic on purpose: an instance may hold no procedures at all, and the
@@ -1792,8 +1799,14 @@ console.log("\n── taxonomy (ADR-0015) ──");
   // it would make every client's tool descriptor depend on our bookkeeping.
   const listed = (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }).then((r) => r.json()))
     .result.tools;
-  ok(listed.every((t) => Object.keys(t).sort().join() === "description,inputSchema,name"),
+  ok(listed.filter((t) => t.name !== "brief")
+       .every((t) => Object.keys(t).sort().join() === "description,inputSchema,name"),
      "tools/list still exposes name, description and inputSchema only");
+  // The brief adds MCP's own `annotations` (readOnlyHint) — a protocol field,
+  // not our filing system — and nothing else (ADR-0041).
+  ok(Object.keys(listed.find((t) => t.name === "brief") ?? {}).sort().join() ===
+       "annotations,description,inputSchema,name",
+     "the brief tool carries the protocol's annotations and no facet");
 }
 
 console.log("\n── documentation ──");

@@ -169,9 +169,50 @@ const BRIEF = {
   uri: "exo://brief",
   name: "Standing context",
   description:
-    "Who the owner is, what they are currently circling, how fresh each source is, and what this surface can answer. Load this before anything else.",
+    "Who the owner is, what they are currently circling, how fresh each source is, and what this surface can answer. Load this before anything else. Also served as the `brief` tool, for clients that gate resource reads.",
   mimeType: "text/markdown",
 };
+
+/**
+ * The brief again, as a tool (ADR-0041). Same object, same bytes, one reader.
+ *
+ * A protocol nicety the resource cannot buy: hosted clients put a permission
+ * gate on every call, and they key "always allow" by TOOL. Resources are read
+ * through one generic reader with no per-resource setting, so the one artifact
+ * meant to be loaded unconditionally was the one the owner had to approve by
+ * hand in every chat. A tool can be allowed once.
+ *
+ * Not in TOOLS, for the reason BRIEF is not a procedure: it is not a named
+ * question over D1 zones. It is composed upstream from the projection, it has
+ * no facets, reads no zone, takes no arguments, and is always offered — an
+ * instance that switched it off would have switched off the brief. No
+ * arguments also means no surface to steer (ADR-0016): the smallest exposure a
+ * tool can have.
+ */
+export function briefTool(env) {
+  return {
+    name: "brief",
+    description:
+      `Call first, once per chat: who ${env?.OWNER_NAME || "the owner"} is, hard ` +
+      "constraints, rhythm, and what this surface can answer. The standing context — " +
+      "the same text as the exo://brief resource, regenerated every publish. Takes no " +
+      "arguments; read-only.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: {
+      title: "Standing context",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  };
+}
+
+/** The brief's text, or null if this bundle has none. The one reader both paths use. */
+async function readBrief(env) {
+  const obj = await env.VECTORS.get("brief.md");
+  return obj ? obj.text() : null;
+}
 
 /** `exo://procedure/<slug>`, and nothing else. No traversal, no wildcard. */
 const PROCEDURE_URI = /^exo:\/\/procedure\/([a-z0-9-]+)$/;
@@ -283,8 +324,9 @@ async function handleRpc(req, env, body, door) {
         serverInfo: { name: "exo", version: "1.0.0" },
         instructions:
           `Personal context for ${env.OWNER_NAME || "the owner"}, from their own ` +
-          "records. Read the exo://brief resource first — it says who they " +
-          "are, what they are currently thinking about, and what you can ask for. " +
+          "records. Call the `brief` tool first, once per chat — it says who " +
+          "they are, what they are currently thinking about, and what you can ask " +
+          "for (the same text is the exo://brief resource). " +
           "Quote their words as theirs; everything here is verbatim or counted, " +
           "never written about them.",
       });
@@ -359,9 +401,8 @@ async function handleRpc(req, env, body, door) {
       // not an edit.
       if (params?.uri !== "exo://brief" && params?.uri !== "warehouse://brief")
         return rpcError(id, -32602, "unknown resource");
-      const obj = await env.VECTORS.get("brief.md");
-      if (!obj) return rpcError(id, -32603, "brief not published");
-      const text = await obj.text();
+      const text = await readBrief(env);
+      if (text === null) return rpcError(id, -32603, "brief not published");
       await audit(env, req, "resources/read", { uri: params.uri }, 1);
       return rpcResult(id, {
         contents: [{ uri: params.uri, mimeType: "text/markdown", text }],
@@ -380,7 +421,9 @@ async function handleRpc(req, env, body, door) {
       // choice to the caller as a malfunction.
       const surface = await loadSurface(env);
       return rpcResult(id, {
-        tools: Object.entries(TOOLS).filter(([name]) => offers(surface, name)).map(([name, t]) => {
+        // The brief leads, as it leads resources/list, and is never filtered by
+        // surface.json: it is not one of the engine's named questions (ADR-0041).
+        tools: [briefTool(env), ...Object.entries(TOOLS).filter(([name]) => offers(surface, name)).map(([name, t]) => {
           const ceiling = ROW_CAP[bestGradeOf(zones, t)] ?? ROW_CAP.private;
           return {
             name,
@@ -401,11 +444,25 @@ async function handleRpc(req, env, body, door) {
               },
             },
           };
-        }),
+        })],
       });
     }
 
     case "tools/call": {
+      // The brief as a tool (ADR-0041): exactly the markdown the resource
+      // returns, raw rather than wrapped in JSON, because it is a document and
+      // not a row set. Arguments are ignored — it takes none — and it never
+      // passes through cap(): brief.py bounds it at publish (MAX_BYTES), the
+      // same ceiling the resource has always relied on.
+      if (params?.name === "brief") {
+        const text = await readBrief(env);
+        if (text === null) {
+          await audit(env, req, "brief", {}, -1, door);
+          return rpcError(id, -32603, "brief not published");
+        }
+        await audit(env, req, "brief", {}, 1, door);
+        return rpcResult(id, { content: [{ type: "text", text }] });
+      }
       const tool = TOOLS[params?.name];
       if (!tool) return rpcError(id, -32602, `unknown tool: ${params?.name}`);
       // Defined by the engine, not offered here. Said plainly, and distinctly

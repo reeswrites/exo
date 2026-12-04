@@ -7,7 +7,8 @@ what to ask for. It fails the same way on the model's side: an assistant facing
 unlabelled tools over an unknown corpus mostly does not call them.
 
 So the surface leads with a *push*: one small artifact, published as an MCP
-resource, that a client loads into context unconditionally. It says who this
+resource (and served again as the no-argument `brief` tool, ADR-0041), that a
+client loads into context unconditionally. It says who this
 person is, what they are currently circling, how stale each zone is, and — the
 part that does for the assistant what the assistant is meant to do for the
 owner — what it can ask for next.
