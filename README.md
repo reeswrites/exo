@@ -169,6 +169,14 @@ skipped); a linked page with the same title as a note shown is left out as a
 copy. The record is published nightly, so today's chats are not in it: search
 past chats for those.
 
+**The brief is a tool as well as a resource** (ADR-0041). The standing
+context — who you are, hard constraints, rhythm, what the surface can answer —
+is the `exo://brief` resource and the no-argument `brief` tool, both reading the
+same published `brief.md`. The server tells a client to call `brief` first, once
+per chat. The tool exists because hosted clients let you always-allow a tool but
+gate every resource read, so the one thing meant to load unconditionally asked
+for permission every time.
+
 **The record** keeps them separated by *who may write*, not by what the data is:
 
 | tier | what it is | written by |
@@ -381,6 +389,7 @@ ones:
 | [0038](docs/adr/0038-the-embedder-reads-the-words-not-the-markup.md) | the embedder reads the words, not the markup; stored text stays verbatim |
 | [0039](docs/adr/0039-a-migration-stamp-is-not-a-date.md) | a migration stamp is not a date; an undated note is absent from the timeline, not filed under the move |
 | [0040](docs/adr/0040-a-small-models-account-of-the-owner-does-not-leave.md) | a small model's account of the owner does not leave; chat topics carry no machine summary |
+| [0041](docs/adr/0041-the-brief-is-also-a-tool.md) | the brief is also a tool, because a client can always-allow a tool and not a resource |
 
 ## Contributing
 
