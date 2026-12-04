@@ -746,6 +746,8 @@ export function quotableSpan(text) {
  * with the idea, then the closest. Null when none is quotable.
  */
 const SPAN_MARGIN = 0.08;
+// D1 binds at most 100 values: the span texts are fetched in one IN list.
+const SPAN_BINDS = 96;
 export function pickSpan(spans, words) {
   const ok = (spans ?? []).filter((x) => quotableSpan(x.text));
   if (!ok.length) return null;
@@ -1181,8 +1183,11 @@ export const TOOLS = {
       const spansOf = new Map();
       // A Mixed note's spans are verified his (ADR-0036), so they are scored too.
       const noteRefs = top.filter((s) => s.ref).map((s) => s.ref);
-      const scored = await scoreWithin(env, qvec, noteRefs, { per: 6 });
-      const spanIds = [...new Set([...scored.values()].flat().map((x) => x.id))].slice(0, 96);
+      // As many spans per note as one D1 bind list allows: a chat digest holds
+      // dozens of short lines, and the vague ones crowd a small per-note cut.
+      const per = Math.max(6, Math.floor(SPAN_BINDS / Math.max(1, noteRefs.length)));
+      const scored = await scoreWithin(env, qvec, noteRefs, { per });
+      const spanIds = [...new Set([...scored.values()].flat().map((x) => x.id))].slice(0, SPAN_BINDS);
       if (spanIds.length && await has("t2_atom")) {
         const textOf = new Map((await q(env,
           `SELECT id, text FROM t2_atom WHERE id IN (${list(spanIds)})`, ...spanIds)).map((r) => [r.id, r.text]));

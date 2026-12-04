@@ -208,13 +208,16 @@ ins2("t1_notes", "L", "Loneliness and emotional sharing", "2026-12-02", "nidl", 
 ins2("t1_notes", "C", "Coordination", "2026-12-01", "nidc", "", "Maybe it's better to understand loneliness as a coordination problem?");
 for (const [id, text] of [["aM", "> Belief · Open question · confidence Unstated"], ["aH", "## How can we be intentional about this?"],
   ["aV", "let's model scenarios and test maybe"], ["aL", "hone in on loneliness is it about sharing load not understanding"],
-  ["aQ", "Is this a different loop? How does this affect our other diagram?"]]) ins2("t2_atom", id, text, "L");
+  ["aQ", "Is this a different loop? How does this affect our other diagram?"],
+  ...[0, 1, 2, 3, 4, 5].map((i) => [`aX${i}`, `can you model that in diagram maybe ${i}`])]) ins2("t2_atom", id, text, "L");
 ins2("t1_link", "nidl", "nidd", "relation", "Digest", "note", "Loneliness and emotional sharing", "note", "Loneliness and emotional sharing");
 ins2("t1_link", "nidl", "nido", "wikilink", "[[Other note]]", "note", "Loneliness and emotional sharing", "note", "Other note");
 const saved = INDEX.vectors;
 INDEX.vectors = idx([["note", "nL", "L", [1, 0, 0]], ["note", "nC", "C", [0.9, 0.436, 0]],
   ["atom", "aM", "L", [1, 0, 0]], ["atom", "aH", "L", [1, 0, 0]], ["atom", "aV", "L", [0.99, 0.141, 0]],
-  ["atom", "aL", "L", [0.95, 0.312, 0]], ["atom", "aQ", "L", [0.9, 0.436, 0]]]);
+  ["atom", "aL", "L", [0.95, 0.312, 0]], ["atom", "aQ", "L", [0.9, 0.436, 0]],
+  // Six vague lines that all outscore the good one: a small per-note cut would drop it.
+  ...[0, 1, 2, 3, 4, 5].map((i) => ["atom", `aX${i}`, "L", [0.985, 0.172, 0]])]);
 INDEX.vectors.ver = 2;   // a new etag, so the isolate cache reloads
 const lr = await t.run(makeEnv(d2), { idea: "loneliness and emotional sharing" }, ctx);
 const ls = (x) => lr.rows.filter((r) => r.section === x);
