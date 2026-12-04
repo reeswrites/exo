@@ -186,7 +186,9 @@ correction, an open question, a contrast, or a later note on the same topic.
 `against` finds candidates by text cues and says which cue fired; whether one
 actually disagrees is the calling agent's judgement, never the surface's
 (ADR-0033). The same sentence held by several notes counts as one piece of
-pushback. The record holds almost no outside views, so no pushback found is
+pushback. A view you marked as replacing an earlier one (a Supersedes link) is
+pushback in its own right, and only your own unquoted lines are excerpted.
+The record holds almost no outside views, so no pushback found is
 not the same as none existing.
 
 ### association context

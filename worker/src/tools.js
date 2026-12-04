@@ -696,11 +696,24 @@ function sentences(text) {
 }
 
 /**
+ * The text with every `>`-quoted line blanked. Those lines are someone else's
+ * words — a pasted quote, a model's reply, a register's wording of a claim
+ * (exo-me ADR-0025) — and the atom cutter labels them `quoted`, never the
+ * owner's voice. A cue on such a line is not the owner pushing back, and an
+ * excerpt labelled `authored` must not reach into one. Line count is kept, so
+ * paragraphs stay apart.
+ */
+export function plainLines(text) {
+  return String(text ?? "").split("\n").map((l) => (l.trimStart().startsWith(">") ? "" : l)).join("\n");
+}
+
+/**
  * The cues in one text, against the claim's words. Returns the best sentence's
  * cues, the total weight, and a verbatim excerpt around it (null if no cue).
+ * Only the owner's lines count: `>`-quoted lines are blanked first.
  */
 export function againstCues(text, claimWords = new Set()) {
-  const body = String(text ?? "");
+  const body = plainLines(text);
   let best = null;
   for (const { s, at } of sentences(body)) {
     const hit = AGAINST_CUES.map((c) => ({ c, m: s.match(c.re) })).filter((x) => x.m);
@@ -750,10 +763,22 @@ export function rankAgainst(candidates, claim, { posts = [] } = {}) {
   const dayOf = (d) => Date.parse(`${String(d).slice(0, 10)}T00:00:00Z`);
   const out = [];
   for (const c of candidates) {
-    const t = againstCues(c.text, words);
-    if (!t.cues.length) continue;
+    const plain = plainLines(c.text);
+    if (!plain.trim()) continue;          // nothing of the owner's to excerpt
+    const t = againstCues(plain, words);
+    const replaces = c.replaces?.length ? c.replaces : null;
+    if (!t.cues.length && !replaces) continue;
     const why = t.cues.map((x) => `${x.cue}: "${x.match}"${t.near ? "" : " (not in a sentence naming the claim's words)"}`);
     let weight = t.weight;
+    if (replaces) {
+      // He linked this as replacing an earlier view: a revision he made
+      // explicit, which no wording cue has to find. Near when the claim's words
+      // are in this row's title or text, or in the title of what it replaced.
+      const seen = contentWords([c.title, ...replaces.map((x) => x.title)].join(" "));
+      const near = [...words].some((x) => seen.has(x)) || [...words].some((x) => contentWords(plain).has(x));
+      weight += AGAINST_CUES[0].weight * (near ? 1 : 0.5);
+      why.unshift(...replaces.map((x) => `revision: replaces an earlier view he linked as superseded, "${x.title ?? "untitled"}"${near ? "" : " (the claim's words are not in either)"}`));
+    }
     if (c.date && earliest && (dayOf(c.date) - dayOf(earliest)) / 864e5 >= AGAINST_LATER_DAYS) {
       weight += 0.75;
       why.push(`later: written ${c.date.slice(0, 10)}, after a match from ${earliest.slice(0, 10)} on this topic`);
@@ -765,7 +790,7 @@ export function rankAgainst(candidates, claim, { posts = [] } = {}) {
         why.push(`after publishing: written after the published post "${before[0].title}" (${before[0].date.slice(0, 10)})`);
       }
     }
-    out.push({ ...c, excerpt: t.excerpt, sentence: t.sentence, why,
+    out.push({ ...c, excerpt: t.excerpt ?? bestPassage(plain.replace(/\n{3,}/g, "\n\n"), words, AGAINST_EXCERPT), sentence: t.sentence, why,
                rank: Math.round((weight + 4 * (c.similarity ?? 0)) * 1000) / 1000 });
   }
   out.sort((a, b) => b.rank - a.rank || (b.similarity ?? 0) - (a.similarity ?? 0));
@@ -790,6 +815,93 @@ export function rankAgainst(candidates, claim, { posts = [] } = {}) {
     rows.push(r);
   }
   return rows;
+}
+
+// D1 binds at most 100 values; two per id.
+const SUPERSEDE_IDS = 48;
+const SUPERSEDE_FOLLOW = 10;
+const nodeOf = (x) => String(x ?? "").replace(/-/g, "").toLowerCase();
+
+/**
+ * Supersedes links among the retrieved notes, from `t1_link`: a Notion
+ * relation named Supersedes or Superseded by (exo-me ADR-0025), or a
+ * `supersedes` edge. Each candidate that replaces an earlier view gets
+ * `replaces`; a retrieved view that has been replaced brings in the note that
+ * replaced it, when that note grounds. Mutates `candidates`; returns how many
+ * notes it added. Absent `t1_link`, it does nothing.
+ */
+async function followSupersedes(env, hits, notes, candidates) {
+  const has = await q(env, "SELECT name FROM sqlite_master WHERE type='table' AND name = 't1_link'");
+  if (!has.length) return 0;
+  // Every note the search found, grounding or not: a replaced view does not
+  // ground, and it is exactly the one whose successor we want.
+  const score = new Map();   // node -> { score, via }
+  for (const h of hits) {
+    const id = h.kind === "note" ? (notes.get(h.ref)?.notion_id || h.notion_id)
+      : h.kind === "atom" ? h.notion_id : null;
+    const n = nodeOf(id);
+    if (n && !(score.get(n)?.score >= h.score)) score.set(n, { score: h.score, via: h.via });
+  }
+  for (const c of candidates) {
+    const n = nodeOf(c.notion_id);
+    if (n && !score.has(n)) score.set(n, { score: c.similarity ?? 0, via: c.via });
+  }
+  const ids = [...score.entries()].sort((a, b) => b[1].score - a[1].score).slice(0, SUPERSEDE_IDS).map(([n]) => n);
+  if (!ids.length) return 0;
+  const ph = ids.map(() => "?").join(",");
+  const edges = await q(env,
+    `SELECT src, dst, edge_type, via, src_label, dst_label FROM t1_link
+     WHERE ((edge_type = 'relation' AND lower(via) IN ('supersedes', 'superseded by')) OR edge_type = 'supersedes')
+       AND (src IN (${ph}) OR dst IN (${ph}))
+     ORDER BY src, dst LIMIT 400`, ...ids, ...ids);
+  // newer -> [{ older, title }], and older -> newer, both directions of one link.
+  const replaces = new Map();
+  const replacedBy = new Map();
+  const label = new Map();
+  for (const e of edges) {
+    const back = String(e.via ?? "").toLowerCase() === "superseded by";
+    const [newer, older] = back ? [nodeOf(e.dst), nodeOf(e.src)] : [nodeOf(e.src), nodeOf(e.dst)];
+    label.set(newer, back ? e.dst_label : e.src_label);
+    label.set(older, back ? e.src_label : e.dst_label);
+    const list = replaces.get(newer) ?? [];
+    if (!list.some((x) => x.notion_id === older)) list.push({ notion_id: older, title: label.get(older) || null });
+    replaces.set(newer, list);
+    if (!replacedBy.has(older)) replacedBy.set(older, new Set());
+    replacedBy.get(older).add(newer);
+  }
+  if (!replaces.size) return 0;
+  const have = new Set(candidates.map((c) => nodeOf(c.notion_id)).filter(Boolean));
+  for (const c of candidates) {
+    const r = replaces.get(nodeOf(c.notion_id));
+    if (r) c.replaces = r;
+  }
+  // The views that replaced a retrieved one, best match first.
+  const want = new Map();
+  for (const n of ids) {
+    for (const newer of replacedBy.get(n) ?? []) {
+      if (have.has(newer)) continue;
+      const s = score.get(n);
+      if (!want.has(newer) || want.get(newer).score < s.score) want.set(newer, s);
+    }
+  }
+  const go = [...want.keys()].slice(0, SUPERSEDE_FOLLOW);
+  if (!go.length) return 0;
+  const rows = await q(env,
+    `SELECT * FROM t1_notes WHERE lower(replace(notion_id, '-', '')) IN (${go.map(() => "?").join(",")})`, ...go);
+  let added = 0;
+  for (const n of rows) {
+    // A note that does not ground is not quoted as his (ADR-0036).
+    if ("grounds" in n && (n.grounds === 0 || n.grounds === false || n.grounds === "false")) continue;
+    const node = nodeOf(n.notion_id);
+    if (have.has(node)) continue;
+    have.add(node);
+    const s = want.get(node);
+    candidates.push({ key: `note:${n.origin_ref}`, kind: "note", title: n.title, text: n.body,
+      date: n.created ? String(n.created).slice(0, 10) : null, notion_id: n.notion_id || null, link: n.link || null,
+      similarity: s?.score ?? 0, via: s?.via, replaces: replaces.get(node) ?? [] });
+    added++;
+  }
+  return added;
 }
 
 export const AGAINST_EMPTY =
@@ -1151,9 +1263,9 @@ export const TOOLS = {
   // derived (T2); every excerpt is the owner's verbatim words and says so.
   against: {
     class: "derived", domain: "mind", kind: "text",
-    reads: ["t2_atom", "t1_notes", "t1_post"],
+    reads: ["t2_atom", "t1_notes", "t1_post", "t1_link"],
     description:
-      "Rows from the owner's OWN record that might cut against a claim. Call it before endorsing or building on a claim they hold, or when their confidence is rising with no new evidence. Retrieves what `whats_relevant` would for the claim, then re-ranks by cues in the text — revision ('I was wrong', 'no longer', 'used to think'), correction ('actually'), open questions, contrast ('but', 'however'), and notes written after earlier ones or after a published post on the same topic. Each row carries `excerpt` (verbatim, the owner's words — quote it as theirs), `title`, `date`, a link (`notion_id`, `link` or `url`) and `why`, the cue that fired. When the same sentence appears in several notes it comes back once, and `also_in` names the other notes that hold it. The cues match wording, not stance: YOU judge whether a row actually disagrees, and many will not. Pass `counter`, your own phrasing of the opposite claim, to also retrieve around that. An empty result does not mean nobody disagrees — the record holds almost no outside views, so search the web for outside dissent.",
+      "Rows from the owner's OWN record that might cut against a claim. Call it before endorsing or building on a claim they hold, or when their confidence is rising with no new evidence. Retrieves what `whats_relevant` would for the claim, then re-ranks by cues in the text — revision ('I was wrong', 'no longer', 'used to think'), correction ('actually'), open questions, contrast ('but', 'however'), and notes written after earlier ones or after a published post on the same topic. Each row carries `excerpt` (verbatim, the owner's words — quote it as theirs), `title`, `date`, a link (`notion_id`, `link` or `url`) and `why`, the cue that fired. When the same sentence appears in several notes it comes back once, and `also_in` names the other notes that hold it. A note the owner linked as replacing an earlier view (a Supersedes link) counts as a revision, and a match on a view they have since replaced brings back the view that replaced it; `supersedes` names the earlier view by title and `notion_id` — open it to read it, never quote its title as theirs. Lines quoted with `>` (pasted quotes, a register's wording) are never excerpted or cued on. The cues match wording, not stance: YOU judge whether a row actually disagrees, and many will not. Pass `counter`, your own phrasing of the opposite claim, to also retrieve around that. An empty result does not mean nobody disagrees — the record holds almost no outside views, so search the web for outside dissent.",
     schema: {
       type: "object",
       properties: {
@@ -1176,7 +1288,7 @@ export const TOOLS = {
       if (counter) take(await search(env, counter, { k: AGAINST_COUNTER_POOL }), "counter");
       const hits = [...pool.values()];
       const scope = `${hits.length} rows retrieved for the claim${counter ? " and its counter" : ""}, re-ranked by text cues`;
-      const voice = "`excerpt` is the owner's words verbatim (authored); the order and `why` are machine-computed (derived) and say why a row surfaced, not that it disagrees";
+      const voice = "`excerpt` is the owner's words verbatim (authored), never a `>`-quoted line; the order and `why` are machine-computed (derived) and say why a row surfaced, not that it disagrees; `title` and the titles in `supersedes` are labels (a register row's title can be its wording of the claim, not his), so name them, don't quote them as his";
       if (!hits.length) return { rows: [], returned_count: 0, has_more: false, scope, voice, note: AGAINST_EMPTY };
 
       const list = (xs) => xs.map(() => "?").join(",");
@@ -1227,6 +1339,12 @@ export const TOOLS = {
             similarity: h.score, via: h.via });
         }
       }
+      // ── views he has replaced: Supersedes links (ADR-0033 amendment, 2026-12-04) ──
+      // A note he linked as replacing an earlier view carries that revision as
+      // a link, not as wording, so no cue finds it. And a match on the earlier
+      // view, which no longer grounds (exo-me ADR-0025), points at the view that
+      // replaced it: that is the row that cuts against the claim.
+      const followed = await followSupersedes(env, hits, notes, candidates);
       const posts = candidates.filter((c) => c.kind === "post")
         .map((c) => ({ key: c.key, title: c.title, date: c.date })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
       const ranked = rankAgainst(candidates, claim, { posts });
@@ -1241,11 +1359,13 @@ export const TOOLS = {
         ...(r.link ? { link: r.link } : {}),
         ...(r.url ? { url: r.url } : {}),
         why: r.why,
+        ...(r.replaces ? { supersedes: r.replaces } : {}),
         ...(r.also_in ? { also_in: r.also_in } : {}),
         similarity: r.similarity,
         ...(r.via === "counter" ? { via: "counter" } : {}),
       }));
-      const out = { ...cap(rows, ctx), scope, voice, order: "cue weight, then similarity" };
+      const out = { ...cap(rows, ctx), scope: followed ? `${scope}; ${followed} later view${followed === 1 ? "" : "s"} added by following Supersedes links` : scope,
+                    voice, order: "cue weight, then similarity" };
       if (!rows.length) out.note = [out.note, AGAINST_EMPTY].filter(Boolean).join(" · ");
       else out.note = [out.note, "an empty or short list is not evidence of agreement: the record holds almost no outside views — search the web for outside dissent"].filter(Boolean).join(" · ");
       return out;

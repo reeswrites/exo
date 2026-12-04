@@ -147,7 +147,10 @@ correction, open questions, contrast, and later notes on the same topic — and
 returns verbatim excerpts with a `why` naming the cue. It is `derived`: the
 selection is a machine's, the words are yours, and the calling agent judges
 whether a row actually disagrees. A sentence copied into several notes comes
-back once, with `also_in` naming the other notes. An empty answer is not
+back once, with `also_in` naming the other notes. A note you linked as
+replacing an earlier view (a Supersedes link) counts as a revision, and a
+match on a view you have since replaced brings back the one that replaced it.
+`>`-quoted lines are never cued on or excerpted. An empty answer is not
 agreement; the record holds almost no outside views.
 
 **`context_for` is the first call for an idea** (ADR-0034). Given a few

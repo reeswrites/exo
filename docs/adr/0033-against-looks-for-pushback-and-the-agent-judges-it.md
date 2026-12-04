@@ -89,3 +89,51 @@ tensions use the same ranker and get the same behaviour.
 
 This is ranking, not judgement: it changes which rows fill the slots, never
 what a row says or whether it disagrees.
+
+## Amendment — 2026-12-04: views he replaced, and only his lines
+
+A five-claim check against the live surface missed two claims the owner has
+argued both ways. Both are in the Beliefs register (exo-me ADR-0025), which
+the surface already indexes as notes, so the register was never missing. Two
+things hid it:
+
+- **A changed view is a link, not wording.** The register records "I used to
+  think X" as a new row with a Supersedes link to the old one, and marks the
+  old one Revised. Neither row has to say "I was wrong", so no cue fired. And
+  the old row does not ground (it is not what he thinks now), so `against`
+  dropped it as not his.
+- **Cues fired on lines that are not his.** The register writes its own
+  wording of a claim on a `>` line. A `?` there read as the owner's open
+  question, and the excerpt could reach into it while labelled `authored`.
+
+**1. A Supersedes link is a revision.** `against` reads `t1_link` for the
+retrieved notes: a Notion relation named Supersedes or Superseded by, or a
+`supersedes` edge. A note that replaces an earlier view gets the revision
+weight and a `why` line naming what it replaced, near when the claim's words
+are in its title, its text or the replaced view's title. The row carries
+`supersedes`: the earlier view's title and `notion_id`, to open, never to
+quote. The relation names are a convention the engine already uses for
+memories (ADR-0030); an instance that names them otherwise gets no link cue
+and loses nothing else.
+
+**2. A match on a replaced view brings back the view that replaced it.** The
+replaced view itself stays out: it does not ground, and its text is not quoted
+as his. The note that replaced it is read from `t1_notes` and added as a
+candidate at the replaced view's similarity, but only when it grounds. Up to
+ten are followed per call. That later view is the one that cuts against a
+claim matching the old one.
+
+**3. Only the owner's lines are cued on or excerpted.** Every `>`-quoted line
+is blanked before cues are read, in `against` and in `context_for`'s tensions.
+Those lines are pasted quotes, a model's words or a register's wording; the
+atom cutter already labels them `quoted`. A row that is nothing but quoted
+lines is dropped. A row that qualifies by its link alone excerpts its own
+plain text, best match to the claim first.
+
+**4. Titles are labels.** A register row's title is its wording of the claim,
+often not his. The answer's `voice` says so: name a title, never quote it as
+his.
+
+`against` now also reads `t1_link` (an enrichment: without it the tool answers
+on wording alone), so its `reads` and its zone entry name it. Still ranking,
+not judgement: the agent decides whether a row disagrees.
