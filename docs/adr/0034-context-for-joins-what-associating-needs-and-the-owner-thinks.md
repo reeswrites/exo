@@ -76,3 +76,42 @@ conclusion written for the owner.**
   (ADR-0016, ADR-0027), not this tool (ADR-0006).
 - Thread matching is word overlap with crude stemming. It misses paraphrase;
   a threads index is the fix if that shows up in use.
+
+## Amendment — 2026-12-04: tensions name the idea, excerpts are the best span, and the same-day gap
+
+Calls in a chat on 2026-12-03 showed three faults.
+
+**Tensions fired on punctuation.** A note matched the idea, and a "?" or an
+"actually" anywhere in it made it a tension, though the sentence was about
+something else. None of those rows disagreed with anything. `context_for` now
+asks `against`'s ranker for cues **only in a sentence that names the idea's
+words**, matched on their first six letters so "relationship" meets
+"relationships". A Supersedes link counts only when the idea's words are in
+the note or the titles it links. `against` itself is unchanged: it still
+counts the other cues at half weight and says so in `why`.
+
+**Excerpts picked weak spans.** The excerpt was whichever span of the note
+happened to be in the top-48 pool, and in this embedding space short, vague
+lines ("let's model scenarios and test maybe") and header lines score high
+against almost anything. Now every span of each note about to be shown is
+scored against the idea (from the vectors already in the isolate, with the
+query embedded once). Spans that are not quotable are skipped: any `>`-quoted
+or header line ("Chat date: …", "Belief · Open question · …"), a bare
+heading, a "[pasted: …]" placeholder, an image, a bare link, or under two
+content words. Among the quotable spans within 0.08 of the best one, the span
+sharing most words with the idea wins, then the closest. A note with no
+quotable span falls back to the passage sharing most words with the idea, and
+that passage now skips front matter, header and quoted lines too. A Mixed
+note's body is still never excerpted; only its verified spans are.
+
+**Copies in `linked`.** A chat's digest page carries the same title as the
+page of the owner's words from that chat, linked by a Digest relation, so the
+top note came back again under another id. A linked row whose title matches a
+note shown above is now left out as a copy, and `scope` counts it.
+
+**Same-day chats are not here.** The record is published nightly, so
+anything from today is missing, and a caller that trusts the answer as
+complete misses the freshest thinking without knowing it. The owner chose to
+say so rather than add a field: the description, the brief and the answer's
+`note` tell the caller to search past chats (or the Notion Attention threads)
+for today. No output field was added.

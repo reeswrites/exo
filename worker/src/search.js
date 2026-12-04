@@ -68,10 +68,11 @@ export async function embed(env, text) {
  * Top-k by dot product. `kind` filters to 'atom' or 'note'; omit for both.
  * Keeps a small running top-k rather than sorting 10,971 scores.
  */
-export async function search(env, query, { k = 10, kind = null, index = "vectors", prefix = "" } = {}) {
+export async function search(env, query, { k = 10, kind = null, index = "vectors", prefix = "", qvec = null } = {}) {
   const idx = await loadIndex(env, index);
   if (!idx) return null; // that index is not published; the caller falls back
-  const q = await embed(env, prefix + query);
+  // A caller that scores twice against one query embeds it once and passes it.
+  const q = qvec ?? await embed(env, prefix + query);
   if (q.length !== idx.dim) throw new Error(`query dim ${q.length} != ${idx.dim}`);
 
   const { vectors, rows, dim, count } = idx;
@@ -96,4 +97,31 @@ export async function search(env, query, { k = 10, kind = null, index = "vectors
   return best
     .reverse()
     .map(({ i, score }) => ({ ...rows[i], score: Math.round(score * 1000) / 1000 }));
+}
+
+/**
+ * Every row of `kind` whose `ref` is in `refs`, scored against an embedded
+ * query: the best `per` of each ref, best first, as Map(ref -> [{id, score}]).
+ * The pool a top-k search returns holds only a few spans of any one note, and
+ * not always its best; this scores all of them for the notes about to be shown.
+ */
+export async function scoreWithin(env, qvec, refs, { kind = "atom", per = 8, index = "vectors" } = {}) {
+  const want = new Set(refs);
+  const out = new Map();
+  if (!want.size || !qvec) return out;
+  const idx = await loadIndex(env, index);
+  if (!idx || qvec.length !== idx.dim) return out;
+  const { vectors, rows, dim, count } = idx;
+  for (let i = 0; i < count; i++) {
+    const r = rows[i];
+    if (r.kind !== kind || !want.has(r.ref)) continue;
+    let dot = 0;
+    const off = i * dim;
+    for (let j = 0; j < dim; j++) dot += vectors[off + j] * qvec[j];
+    const list = out.get(r.ref) ?? [];
+    list.push({ id: r.id, score: Math.round(dot * 1000) / 1000 });
+    out.set(r.ref, list);
+  }
+  for (const [ref, list] of out) out.set(ref, list.sort((a, b) => b.score - a.score).slice(0, per));
+  return out;
 }

@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { TOOLS, CLASSES, DOMAINS, KINDS, MAX_BYTES, CONTEXT_SECTIONS, CONTEXT_DEPTHS, AGAINST_EMPTY,
-         fitSections, bestPassage, overlap, contentWords } from "../src/tools.js";
+         fitSections, bestPassage, overlap, contentWords, quotableSpan, quotableLines, pickSpan } from "../src/tools.js";
 
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? "  ok  " : "  FAIL"} ${m}`); if (!c) fails++; };
@@ -82,7 +82,7 @@ const makeEnv = (database) => ({
   DB: { prepare(sql) { return { bind(...b) { this._b = b; return this; },
     async all() { return { results: database.prepare(sql).all(...(this._b ?? [])) }; } }; } },
   VECTORS: {
-    async head(k) { const n = k.replace(".f32", ""); return n === "saves" && !savesPublished ? null : { etag: `v-${n}` }; },
+    async head(k) { const n = k.replace(".f32", ""); return n === "saves" && !savesPublished ? null : { etag: `v-${n}-${INDEX[n]?.ver ?? 0}` }; },
     async get(k) {
       const [n, ext] = k.split(".");
       if (!INDEX[n] || (n === "saves" && !savesPublished)) return null;
@@ -173,6 +173,63 @@ savesPublished = false;
 const wds = await t.run(env, { idea: IDEA }, ctx);
 ok(/words only/.test(wds.sections.others.scope), "no saves index: words only, and said so");
 savesPublished = true;
+
+console.log("\n── excerpts: the best quotable span ──");
+ok(!quotableSpan("> Belief · Open question · confidence Unstated"), "a quoted register line is not quotable");
+ok(!quotableSpan("Belief · Open question · confidence Unstated"), "nor a header line of middle dots");
+ok(!quotableSpan("## How can we be intentional about this?"), "nor a bare heading");
+ok(!quotableSpan("[pasted: a text exchange with a partner]"), "nor a pasted-content placeholder");
+ok(!quotableSpan("![image](https://x/y.png)") && !quotableSpan("https://x/y"), "nor an image or a bare link");
+ok(quotableSpan("hone in on loneliness is it about sharing load"), "a line of his own words is");
+ok(!/Chat date|Belief/.test(quotableLines("Chat date: 2026-12-02\n> Belief · Open\nMy words.")), "quotableLines blanks header and quoted lines");
+ok(quotableLines("---\ntitle: x\n---\nBody.").trim() === "Body.", "and closed front matter");
+ok(quotableLines("---\nNo front matter here.").includes("No front matter"), "a lone rule is not front matter");
+const lw = contentWords("loneliness and emotional sharing");
+const pk = pickSpan([
+  { text: "> Belief · Open question", score: 0.8 },
+  { text: "let's model scenarios and test maybe", score: 0.777 },
+  { text: "hone in on loneliness is it about sharing load", score: 0.705 },
+  { text: "loneliness and sharing, far below the best", score: 0.6 },
+], lw);
+ok(pk.text.startsWith("hone in on loneliness"), "among close spans, the one naming the idea's words wins over a vague higher score");
+ok(pickSpan([{ text: "let's model scenarios and test maybe", score: 0.7 }], lw).text.startsWith("let's"),
+   "with nothing naming the idea, the closest quotable span stands");
+ok(pickSpan([{ text: "## Heading only", score: 0.9 }], lw) === null, "no quotable span: null, and the caller falls back");
+ok(!/Chat date/.test(bestPassage("Chat date: 2026-12-02\n\nSomething else entirely.", lw, 500)),
+   "bestPassage never starts on a header line");
+
+console.log("\n── tensions name the idea; a copy in linked is left out ──");
+const d2 = new DatabaseSync(":memory:");
+d2.exec(db.prepare("SELECT group_concat(sql, ';') AS s FROM sqlite_master WHERE type='table'").get().s);
+const ins2 = (tbl, ...v) => d2.prepare(`INSERT INTO ${tbl} VALUES (${v.map(() => "?").join(",")})`).run(...v);
+ins2("t1_notes", "L", "Loneliness and emotional sharing", "2026-12-02", "nidl", "",
+  "Chat date: 2026-12-02\n\n> Belief · Open question · confidence Unstated\n\nlet's model scenarios and test maybe\n\n"
+  + "hone in on loneliness is it about sharing load not understanding\n\nIs this a different loop? How does this affect our other diagram?");
+ins2("t1_notes", "C", "Coordination", "2026-12-01", "nidc", "", "Maybe it's better to understand loneliness as a coordination problem?");
+for (const [id, text] of [["aM", "> Belief · Open question · confidence Unstated"], ["aH", "## How can we be intentional about this?"],
+  ["aV", "let's model scenarios and test maybe"], ["aL", "hone in on loneliness is it about sharing load not understanding"],
+  ["aQ", "Is this a different loop? How does this affect our other diagram?"]]) ins2("t2_atom", id, text, "L");
+ins2("t1_link", "nidl", "nidd", "relation", "Digest", "note", "Loneliness and emotional sharing", "note", "Loneliness and emotional sharing");
+ins2("t1_link", "nidl", "nido", "wikilink", "[[Other note]]", "note", "Loneliness and emotional sharing", "note", "Other note");
+const saved = INDEX.vectors;
+INDEX.vectors = idx([["note", "nL", "L", [1, 0, 0]], ["note", "nC", "C", [0.9, 0.436, 0]],
+  ["atom", "aM", "L", [1, 0, 0]], ["atom", "aH", "L", [1, 0, 0]], ["atom", "aV", "L", [0.99, 0.141, 0]],
+  ["atom", "aL", "L", [0.95, 0.312, 0]], ["atom", "aQ", "L", [0.9, 0.436, 0]]]);
+INDEX.vectors.ver = 2;   // a new etag, so the isolate cache reloads
+const lr = await t.run(makeEnv(d2), { idea: "loneliness and emotional sharing" }, ctx);
+const ls = (x) => lr.rows.filter((r) => r.section === x);
+ok(ls("notes")[0].excerpt.startsWith("hone in on loneliness"),
+   `the excerpt is the close span naming the idea, not a header, heading or vague line ("${ls("notes")[0].excerpt}")`);
+ok(!ls("tensions").some((r) => r.ref === "N1" || /different loop/.test(r.excerpt ?? "")),
+   "a '?' in a sentence that does not name the idea is not a tension");
+ok(ls("tensions").some((r) => (r.ref === "N2" || r.title === "Coordination") && r.why.some((w) => w.startsWith("open question"))),
+   "a question naming the idea's words is");
+ok(ls("tensions").every((r) => r.why.every((w) => !/not in a sentence naming/.test(w))), "so no tension carries the not-naming caveat");
+ok(!ls("linked").some((r) => r.label === "Loneliness and emotional sharing"), "a linked page with a shown note's title is left out as a copy");
+ok(ls("linked").some((r) => r.label === "Other note") && /left out as a copy/.test(lr.sections.linked.scope),
+   "other links stay, and the scope counts the copy");
+ok(/published nightly/.test(lr.note) && /SAME-DAY GAP/.test(t.description), "the same-day gap is said in the answer and the description");
+INDEX.vectors = saved;
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

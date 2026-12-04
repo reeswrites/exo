@@ -17,7 +17,7 @@
  * could hold, and this is a context layer for assistants generally. 16KB returns
  * ~99% of notes whole and still makes a full-corpus pull ~250 logged calls.
  */
-import { search } from "./search.js";
+import { search, embed, scoreWithin } from "./search.js";
 import { peerFor } from "./surface.js";
 
 /**
@@ -708,18 +708,74 @@ export function plainLines(text) {
 }
 
 /**
+ * Lines a note carries that hold nothing of the owner's to quote, blanked: what
+ * `plainLines` blanks, front matter, and header lines a page or a digest adds
+ * ("Chat date: …", "Belief · Open question · confidence …"). An excerpt chosen
+ * from what is left is still verbatim; only blank lines differ.
+ */
+const META_LINE = /^(?:chat date|date|created|updated|tags?|status|type|kind|source|confidence|authorship)\s*:/i;
+export function quotableLines(text) {
+  const lines = plainLines(text).split("\n");
+  // Front matter only when it closes, near the top: a lone `---` is a rule.
+  const close = lines[0]?.trim() === "---" ? lines.slice(1, 40).findIndex((l) => l.trim() === "---") + 1 : 0;
+  return lines.map((l, i) => {
+    if (i <= close && close > 0) return "";
+    const t = l.trim();
+    return META_LINE.test(t) || (t.match(/ · /g) ?? []).length >= 2 ? "" : l;
+  }).join("\n");
+}
+
+/**
+ * Whether a span (an atom) is worth quoting as an excerpt: none of it is a
+ * quoted or header line, and it is not a bare heading, a pasted-content
+ * placeholder, an image or a link, or under two content words. Short, vague
+ * lines score high against almost any query in this embedding space, so they
+ * have to be ruled out by shape, not by score.
+ */
+export function quotableSpan(text) {
+  const t = String(text ?? "").trim();
+  if (!t || quotableLines(t).trim() !== t) return false;
+  if (!t.includes("\n") && /^#{1,6}\s/.test(t)) return false;
+  if (/^\[pasted:/i.test(t) || /^!\[/.test(t) || /^<?https?:\/\/\S+>?$/.test(t)) return false;
+  return contentWords(t).size >= 2;
+}
+
+/**
+ * The excerpt for one note, from its scored spans `[{ text, score }]`: among the
+ * quotable spans within SPAN_MARGIN of the best one, the span sharing most words
+ * with the idea, then the closest. Null when none is quotable.
+ */
+const SPAN_MARGIN = 0.08;
+export function pickSpan(spans, words) {
+  const ok = (spans ?? []).filter((x) => quotableSpan(x.text));
+  if (!ok.length) return null;
+  const top = Math.max(...ok.map((x) => x.score ?? 0));
+  return ok.filter((x) => (x.score ?? 0) >= top - SPAN_MARGIN)
+    .map((x) => ({ ...x, n: overlap(words, x.text) }))
+    .sort((a, b) => b.n - a.n || (b.score ?? 0) - (a.score ?? 0))[0];
+}
+
+const stemOf = (w) => (w.length >= 6 ? w.slice(0, 6) : w);
+
+/**
  * The cues in one text, against the claim's words. Returns the best sentence's
  * cues, the total weight, and a verbatim excerpt around it (null if no cue).
  * Only the owner's lines count: `>`-quoted lines are blanked first.
+ * `nearOnly` counts only sentences that name the claim's words (`context_for`):
+ * a "?" or an "actually" elsewhere in the note is not about this idea. `stem`
+ * matches words by their first six letters, so "relationship" meets
+ * "relationships".
  */
-export function againstCues(text, claimWords = new Set()) {
+export function againstCues(text, claimWords = new Set(), { nearOnly = false, stem = false } = {}) {
   const body = plainLines(text);
+  const claimStems = new Set([...claimWords].map(stemOf));
   let best = null;
   for (const { s, at } of sentences(body)) {
     const hit = AGAINST_CUES.map((c) => ({ c, m: s.match(c.re) })).filter((x) => x.m);
     if (!hit.length) continue;
     const words = contentWords(s);
-    const near = [...claimWords].some((w) => words.has(w));
+    const near = stem ? [...words].some((w) => claimStems.has(stemOf(w))) : [...claimWords].some((w) => words.has(w));
+    if (nearOnly && !near) continue;
     const weight = hit.reduce((a, { c }) => a + c.weight, 0) * (near ? 1 : 0.5);
     if (!best || weight > best.weight) {
       // A "sentence" can be a whole unpunctuated page; then centre on the cue.
@@ -756,7 +812,7 @@ export function sentenceKey(s) {
  * row a counterpoint, and padding with agreeing rows is the failure this tool
  * exists to avoid. Timing adds weight and a `why` line. One row per source.
  */
-export function rankAgainst(candidates, claim, { posts = [] } = {}) {
+export function rankAgainst(candidates, claim, { posts = [], nearOnly = false } = {}) {
   const words = contentWords(claim);
   const dated = candidates.map((c) => c.date).filter(Boolean).sort();
   const earliest = dated[0] ?? null;
@@ -765,17 +821,18 @@ export function rankAgainst(candidates, claim, { posts = [] } = {}) {
   for (const c of candidates) {
     const plain = plainLines(c.text);
     if (!plain.trim()) continue;          // nothing of the owner's to excerpt
-    const t = againstCues(plain, words);
-    const replaces = c.replaces?.length ? c.replaces : null;
+    const t = againstCues(plain, words, { nearOnly, stem: nearOnly });
+    let replaces = c.replaces?.length ? c.replaces : null;
+    // He linked this as replacing an earlier view: a revision he made
+    // explicit, which no wording cue has to find. Near when the claim's words
+    // are in this row's title or text, or in the title of what it replaced.
+    const named = replaces && contentWords([c.title, ...replaces.map((x) => x.title)].join(" "));
+    const near = replaces && ([...words].some((x) => named.has(x)) || [...words].some((x) => contentWords(plain).has(x)));
+    if (nearOnly && !near) replaces = null;
     if (!t.cues.length && !replaces) continue;
     const why = t.cues.map((x) => `${x.cue}: "${x.match}"${t.near ? "" : " (not in a sentence naming the claim's words)"}`);
     let weight = t.weight;
     if (replaces) {
-      // He linked this as replacing an earlier view: a revision he made
-      // explicit, which no wording cue has to find. Near when the claim's words
-      // are in this row's title or text, or in the title of what it replaced.
-      const seen = contentWords([c.title, ...replaces.map((x) => x.title)].join(" "));
-      const near = [...words].some((x) => seen.has(x)) || [...words].some((x) => contentWords(plain).has(x));
       weight += AGAINST_CUES[0].weight * (near ? 1 : 0.5);
       why.unshift(...replaces.map((x) => `revision: replaces an earlier view he linked as superseded, "${x.title ?? "untitled"}"${near ? "" : " (the claim's words are not in either)"}`));
     }
@@ -958,7 +1015,8 @@ export const CONTEXT_EMPTY = {
 
 /** A verbatim window of `body` around the sentence sharing most words with the idea. */
 export function bestPassage(body, words, max) {
-  const text = String(body ?? "");
+  // Header, front-matter and quoted lines are never the passage (quotableLines).
+  const text = quotableLines(body).replace(/\n{3,}/g, "\n\n").trim();
   if (text.length <= max) return text.trim();
   let best = null;
   for (const { s, at } of sentences(text)) {
@@ -1015,7 +1073,7 @@ export const TOOLS = {
     class: "lens", domain: "*", kind: "mixed",
     reads: ["t1_notes", "t2_atom", "t1_post", "t0_raindrop", "t1_link", "t2_link", "t1_open_thread"],
     description:
-      "USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. It is for ASSOCIATING, not concluding: use it to point out connections ('this connects to your note X', 'this cuts against Y', 'this touches your open question Z') and at most offer a short pitch of an association worth exploring. Do NOT write a synthesis or conclusion for them — the thinking is theirs. One call returns what associating needs, each section labelled with whose words it holds: `notes` (their notes and published posts, verbatim — quote as theirs), `others` (saves: other people's words, never quote as the owner's; only `owner_note` is theirs), `tensions` (rows from their own record that might cut against the idea, with the cue that fired — you judge whether they disagree), `linked` (notes connected to the top hit by links they made, or one machine suggestion, labelled) and `threads` (their open questions on it). Each row appears once; `ref` points back at it. depth 'quick' (default) is small and covers their own record only. depth 'full' is for a longer dig: bigger budgets and two-hop links — and in full mode ALSO search the web for outside views and label them as from the web, not their record. Pass `seed` (a notion_id) to start the links from a specific note. EMPTY SECTIONS DO NOT MEAN NOBODY DISAGREES: the record holds almost no outside views. For the whole text of one note, follow up with notes_on(full:true). Read-only: it stores nothing.",
+      "USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. It is for ASSOCIATING, not concluding: use it to point out connections ('this connects to your note X', 'this cuts against Y', 'this touches your open question Z') and at most offer a short pitch of an association worth exploring. Do NOT write a synthesis or conclusion for them — the thinking is theirs. One call returns what associating needs, each section labelled with whose words it holds: `notes` (their notes and published posts, verbatim — quote as theirs), `others` (saves: other people's words, never quote as the owner's; only `owner_note` is theirs), `tensions` (rows from their own record that might cut against the idea, with the cue that fired; a cue counts only in a sentence naming the idea's words — you judge whether they disagree), `linked` (notes connected to the top hit by links they made, or one machine suggestion, labelled) and `threads` (their open questions on it). Each row appears once; `ref` points back at it. depth 'quick' (default) is small and covers their own record only. depth 'full' is for a longer dig: bigger budgets and two-hop links — and in full mode ALSO search the web for outside views and label them as from the web, not their record. Pass `seed` (a notion_id) to start the links from a specific note. EMPTY SECTIONS DO NOT MEAN NOBODY DISAGREES: the record holds almost no outside views. For the whole text of one note, follow up with notes_on(full:true). SAME-DAY GAP: the record is published nightly, so today's chats and notes are not in it yet — for thinking from today, also search past chats (or the owner's Notion Attention threads). Read-only: it stores nothing.",
     schema: {
       type: "object",
       properties: {
@@ -1038,7 +1096,9 @@ export const TOOLS = {
       const scope = {};
 
       // ── one retrieval pool, shared by notes and tensions ──
-      const hits = (await search(env, idea, { k: CONTEXT_POOL })) ?? [];
+      // Embedded once: the shown notes' spans are scored against it again below.
+      const qvec = await embed(env, idea);
+      const hits = (await search(env, idea, { k: CONTEXT_POOL, qvec })) ?? [];
       const atomIds = [...new Set(hits.filter((h) => h.kind === "atom").map((h) => h.id))];
       const atoms = new Map();
       if (atomIds.length && await has("t2_atom")) {
@@ -1077,14 +1137,14 @@ export const TOOLS = {
           // The atom is a verified span of his; the note around it may not be.
           src = { kind: "draft", title: n?.title ?? h.label, date: n?.created || null,
                   notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null,
-                  body: notHis(h) ? a.text : (n?.body ?? a.text) };
+                  body: notHis(h) ? a.text : (n?.body ?? a.text), ref: a.origin_ref, mixed: notHis(h) };
           candidates.push({ key, kind: "span", text, date: src.date, similarity: h.score, title: src.title });
         } else if (h.kind === "note") {
           const n = notes.get(h.ref);
           if (!n || notHis(h)) continue;   // `notes` is quoted as theirs
           key = `note:${h.ref}`; text = null;
           src = { kind: "draft", title: n.title, date: n.created || null, notion_id: n.notion_id || null,
-                  link: n.link || null, body: n.body };
+                  link: n.link || null, body: n.body, ref: h.ref };
           candidates.push({ key, kind: "note", text: n.body, date: src.date, similarity: h.score, title: n.title });
         } else if (h.kind === "post") {
           const p = postRows.get(h.ref);
@@ -1110,14 +1170,43 @@ export const TOOLS = {
       }
       const shown = new Map();   // key -> short ref, for every row shown
       const shownNid = new Map(); // normalised notion_id -> short ref
+      const shownTitle = new Map(); // normalised title -> short ref
       const clip = (s, n) => (s.length > n ? s.slice(0, n).trimEnd() + "…" : s);
-      for (const s of ranked.slice(0, B.notes)) {
+      // Each shown note's excerpt is its best quotable span: every span of the
+      // note is scored against the idea (the pool holds only a few of them),
+      // headers, quoted lines, placeholders and bare headings are skipped, and
+      // among the close ones the span naming the idea's words wins. A note with
+      // no quotable span gets the passage sharing most words with the idea.
+      const top = ranked.slice(0, B.notes);
+      const spansOf = new Map();
+      // A Mixed note's spans are verified his (ADR-0036), so they are scored too.
+      const noteRefs = top.filter((s) => s.ref).map((s) => s.ref);
+      const scored = await scoreWithin(env, qvec, noteRefs, { per: 6 });
+      const spanIds = [...new Set([...scored.values()].flat().map((x) => x.id))].slice(0, 96);
+      if (spanIds.length && await has("t2_atom")) {
+        const textOf = new Map((await q(env,
+          `SELECT id, text FROM t2_atom WHERE id IN (${list(spanIds)})`, ...spanIds)).map((r) => [r.id, r.text]));
+        for (const [ref, xs] of scored)
+          spansOf.set(ref, xs.filter((x) => textOf.has(x.id)).map((x) => ({ text: textOf.get(x.id), score: x.score })));
+      }
+      const excerptFor = (s) => {
+        const pool = [...(spansOf.get(s.ref) ?? [])];
+        if (s.span) pool.push({ text: s.span, score: s.spanScore });
+        const pick = pickSpan(pool, words);
+        if (pick) return clip(pick.text.trim(), B.excerpt);
+        // A Mixed note's body is not his: only a verified span of it may stand.
+        if (s.mixed) return s.span ? clip(s.span.trim(), B.excerpt) : null;
+        return bestPassage(s.body, words, B.excerpt);
+      };
+      const titleKey = (t) => String(t ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      for (const s of top) {
         const ref = `N${shown.size + 1}`;
         shown.set(s.key, ref);
         if (s.notion_id) shownNid.set(nid(s.notion_id), ref);
+        if (titleKey(s.title)) shownTitle.set(titleKey(s.title), ref);
         bySection.notes.push({
           section: "notes", ref, kind: s.kind, title: s.title || null, date: s.date,
-          excerpt: s.span ? clip(s.span.trim(), B.excerpt) : bestPassage(s.body, words, B.excerpt),
+          excerpt: excerptFor(s),
           ...(s.notion_id ? { notion_id: s.notion_id } : {}),
           ...(s.link ? { link: s.link } : {}),
           ...(s.url ? { url: s.url } : {}),
@@ -1170,7 +1259,9 @@ export const TOOLS = {
       // ── tensions: `against`'s ranker over the same pool ──
       const posts = candidates.filter((c) => c.kind === "post")
         .map((c) => ({ key: c.key, title: c.title, date: c.date })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
-      const tense = rankAgainst(candidates, idea, { posts });
+      // Only cues in a sentence naming the idea's words count here: a stray "?"
+      // elsewhere in a matched note is not a tension with this idea.
+      const tense = rankAgainst(candidates, idea, { posts, nearOnly: true });
       bySection.tensions = tense.slice(0, B.tensions).map((r) => {
         const ref = shown.get(r.key);
         const src = sources.get(r.key);
@@ -1185,7 +1276,7 @@ export const TOOLS = {
           why: r.why,
         };
       });
-      scope.tensions = `${tense.length} of the ${candidates.length} retrieved rows carry a revision, correction, question or contrast cue`;
+      scope.tensions = `${tense.length} of the ${candidates.length} retrieved rows carry a revision, correction, question or contrast cue in a sentence naming the idea's words`;
 
       // ── linked: neighbors, seeded from `seed` or the top note ──
       const start = seed || ranked.find((s) => s.notion_id)?.notion_id || null;
@@ -1197,7 +1288,16 @@ export const TOOLS = {
         const nb = await TOOLS.neighbors.run(env, { id: start, hops: B.hops, edge_types: types },
                                              { exposure: ctx?.exposure, limit: B.linked * 3 });
         const startRef = shownNid.get(nid(start));
+        // A page with the same title as a note shown above is another copy of
+        // it (a chat's digest beside the page of his words from that chat), not
+        // a new connection: it is left out and counted.
+        let copies = 0;
         bySection.linked = (nb.rows ?? []).filter((n) => !shownNid.has(nid(n.id)) || shownNid.get(nid(n.id)) !== startRef)
+          .filter((n) => {
+            const same = !shownNid.has(nid(n.id)) && shownTitle.has(titleKey(n.label));
+            if (same) copies++;
+            return !same;
+          })
           .slice(0, B.linked).map((n) => {
             const ref = shownNid.get(nid(n.id));
             return {
@@ -1206,7 +1306,8 @@ export const TOOLS = {
               why: n.path.map((p) => p.why).join(" → "),
             };
           });
-        scope.linked = `${(nb.rows ?? []).length} nodes within ${B.hops} hop${B.hops > 1 ? "s" : ""} of ${startRef ?? start}${B.suggested ? ", at most one suggested edge per path" : ", links the owner made only"}`;
+        scope.linked = `${(nb.rows ?? []).length} nodes within ${B.hops} hop${B.hops > 1 ? "s" : ""} of ${startRef ?? start}${B.suggested ? ", at most one suggested edge per path" : ", links the owner made only"}`
+          + (copies ? `; ${copies} with the same title as a note shown above left out as a copy of it` : "");
       } else {
         scope.linked = "no note with a Notion id to start from";
       }
@@ -1243,7 +1344,8 @@ export const TOOLS = {
           + (mode === "full"
             ? " Full mode: also search the web for outside views, and label them as from the web, not their record."
             : " For a deeper dig, call again with depth 'full'.")
-          + " For one note whole, use notes_on(full:true).",
+          + " For one note whole, use notes_on(full:true)."
+          + " The record is published nightly: today's chats are not in it yet, so search past chats for them.",
       });
       const room = Math.max(1000, B.bytes - JSON.stringify(envelope(null)).length - 400);
       const fit = fitSections(bySection, room, pageSize(ctx));
