@@ -84,9 +84,12 @@ TOOL_ZONES: dict[str, Reads] = {
                                     ("t1_post", "t2_post_vec"))),
     # The same three corpora, re-ranked for pushback (ADR-0033); it stores
     # nothing of its own, so it lives and dies exactly as whats_relevant does.
+    # Supersedes links in t1_link enrich it (a replaced view points at the one
+    # that replaced it); without them it still answers on wording cues alone.
     "against": Reads(any_of=(("t2_atom", "t2_atom_vec"),
                              ("t1_notes", "t2_note_vec"),
-                             ("t1_post", "t2_post_vec"))),
+                             ("t1_post", "t2_post_vec")),
+                     enriches=("t1_link",)),
     # ADR-0034. A lens over the mind: notes and their index are the one thing it
     # cannot answer without; every other section switches off with its zone
     # (`available: false`) and the rest still answer.
