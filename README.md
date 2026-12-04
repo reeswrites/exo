@@ -163,6 +163,11 @@ on it. Each row appears once and every section says whose words it holds.
 tells the caller to search the web for outside views itself. It is for
 *associating*, not concluding: the agent points out connections and may pitch
 one, and the thinking stays yours. Empty sections do not mean nobody disagrees.
+A tension needs its cue in a sentence naming the idea's words; each note's
+excerpt is its best quotable span (header, quoted and placeholder lines are
+skipped); a linked page with the same title as a note shown is left out as a
+copy. The record is published nightly, so today's chats are not in it: search
+past chats for those.
 
 **The record** keeps them separated by *who may write*, not by what the data is:
 

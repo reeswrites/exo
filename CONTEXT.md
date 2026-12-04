@@ -198,7 +198,9 @@ labelled with its class and tier and each row shown once (ADR-0034). It is
 material for *associating* — "this connects to X, this cuts against Y" — and
 never a conclusion: the agent points out connections and may pitch one; the
 owner does the thinking. `quick` stays in the record; `full` tells the caller
-to search the web for outside views as well.
+to search the web for outside views as well. Its tensions count only cues in a
+sentence naming the idea's words, and each note's excerpt is its best quotable
+span. It is as fresh as the last nightly publish: today's chats are not in it.
 
 ### landing
 The directory a source's notes land in, `notes/raw/<source>/`, one per source.
