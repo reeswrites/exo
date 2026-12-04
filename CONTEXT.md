@@ -185,7 +185,8 @@ A row from your own record that might cut against a claim: a revision, a
 correction, an open question, a contrast, or a later note on the same topic.
 `against` finds candidates by text cues and says which cue fired; whether one
 actually disagrees is the calling agent's judgement, never the surface's
-(ADR-0033). The record holds almost no outside views, so no pushback found is
+(ADR-0033). The same sentence held by several notes counts as one piece of
+pushback. The record holds almost no outside views, so no pushback found is
 not the same as none existing.
 
 ### association context

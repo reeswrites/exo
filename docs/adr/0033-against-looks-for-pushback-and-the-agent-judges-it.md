@@ -70,3 +70,22 @@ Four choices, made by the owner:
   as errors. It gets built only if phase 1 earns it in use.
 - Out of scope, permanently: any write path, resolving tensions automatically,
   judging who is right, and pulling outside sources into the record.
+
+## Amendment — 2026-12-04: one row per cue sentence
+
+The first real calls showed one sentence filling most of a small answer. A
+revision the owner wrote once and then carried into a lineage note, a digest
+and an essay draft came back as four rows out of five, each a different note
+with the same words. "One row per source" did not catch it, because each copy
+is a different source.
+
+**`against` now returns one row per cue sentence.** Two rows whose cue
+sentence is the same, compared on letters and digits only, collapse to the
+best-ranked one. That row carries `also_in`: up to three of the other notes
+holding the sentence, each with its title, date and link, so the copies stay
+findable and nothing is hidden. Sentences shorter than 30 characters are never
+merged, because two notes asking "But why?" are two questions. `context_for`'s
+tensions use the same ranker and get the same behaviour.
+
+This is ranking, not judgement: it changes which rows fill the slots, never
+what a row says or whether it disagrees.

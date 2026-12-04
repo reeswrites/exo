@@ -4,7 +4,7 @@
  * `node worker/test/against.mjs`
  */
 import { DatabaseSync } from "node:sqlite";
-import { TOOLS, AGAINST_EMPTY, againstCues, rankAgainst, contentWords, CLASSES, DOMAINS, KINDS, MAX_BYTES } from "../src/tools.js";
+import { TOOLS, AGAINST_EMPTY, againstCues, rankAgainst, contentWords, sentenceKey, CLASSES, DOMAINS, KINDS, MAX_BYTES } from "../src/tools.js";
 
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? "  ok  " : "  FAIL"} ${m}`); if (!c) fails++; };
@@ -50,6 +50,25 @@ const ap = rankAgainst(
   [{ key: "n", kind: "note", text: "But defaults fail.", date: "2026-03-01", similarity: 0.7 }],
   "defaults", { posts: [{ key: "p", title: "On defaults", date: "2026-01-01" }] });
 ok(ap[0].why.some((x) => /after publishing: .*On defaults/.test(x)), "a note written after a published post says so");
+
+const same = "I used to think defaults beat nothing, but they anchor too early.";
+const dup = rankAgainst([
+  { key: "d1", kind: "note", title: "Defaults", text: same, date: "2025-03-01", notion_id: "x1", similarity: 0.9 },
+  { key: "d2", kind: "note", title: "Defaults, lineage", text: "Notes. " + same.toUpperCase().replace(",", " ;"), date: "2025-03-02", notion_id: "x2", similarity: 0.8 },
+  { key: "d3", kind: "note", title: "Starting projects", text: "Context here.  " + same, date: "2025-03-03", link: "https://chat/3", similarity: 0.7 },
+  { key: "d4", kind: "note", title: "Defaults, later", text: "Actually defaults lose when the choice is reversible.", date: "2025-03-04", similarity: 0.6 },
+], "Defaults beat nothing for starting");
+ok(dup.length === 2, `the same cue sentence in three notes comes back once (${dup.length} rows)`);
+ok(dup[0].key === "d1" && dup[0].also_in?.map((x) => x.title).join() === "Defaults, lineage,Starting projects",
+   "the best-ranked copy stays and also_in names the others, in rank order");
+ok(dup[0].also_in[0].notion_id === "x2" && dup[0].also_in[1].link === "https://chat/3", "each also_in entry keeps its link");
+ok(dup[1].key === "d4", "the freed slot goes to different pushback");
+ok(sentenceKey("But why?") === null, "a short sentence is never merged");
+const short = rankAgainst([
+  { key: "s1", kind: "note", text: "Defaults: but why?", similarity: 0.9 },
+  { key: "s2", kind: "note", text: "Defaults: but why?", similarity: 0.8 },
+], "defaults");
+ok(short.length === 2 && !short[0].also_in, "two notes asking the same short question stay two rows");
 
 console.log("\n── the tool contract ──");
 const t = TOOLS.against;

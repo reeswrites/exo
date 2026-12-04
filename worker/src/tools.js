@@ -713,17 +713,28 @@ export function againstCues(text, claimWords = new Set()) {
       const cueAt = at + Math.min(...hit.map(({ m }) => m.index));
       const [sAt, sLen] = s.length > AGAINST_EXCERPT
         ? [cueAt, 0] : [at, s.length];
-      best = { weight, at: sAt, len: sLen, near,
+      best = { weight, at: sAt, len: sLen, near, sentence: s,
                cues: hit.map(({ c, m }) => ({ cue: c.cue, match: m[0].trim() || m[0] })) };
     }
   }
-  if (!best) return { weight: 0, cues: [], excerpt: null };
+  if (!best) return { weight: 0, cues: [], excerpt: null, sentence: null };
   // Centre the excerpt on the sentence, then widen to whole-ish context.
   const pad = Math.max(0, Math.floor((AGAINST_EXCERPT - best.len) / 2));
   const from = Math.max(0, best.at - pad);
   const to = Math.min(body.length, best.at + best.len + pad);
   const excerpt = (from > 0 ? "…" : "") + body.slice(from, to).trim() + (to < body.length ? "…" : "");
-  return { weight: best.weight, cues: best.cues, near: best.near, excerpt };
+  return { weight: best.weight, cues: best.cues, near: best.near, excerpt, sentence: best.sentence };
+}
+
+// The same sentence, copied into several notes, is one piece of pushback, not
+// several. Compared on letters and digits only, so case, punctuation and
+// spacing differences between copies do not split them. Too short a sentence
+// ("But why?") is left alone: two notes asking it are not one note.
+const AGAINST_SAME_MIN = 30;
+const AGAINST_ALSO_IN = 3;
+export function sentenceKey(s) {
+  const k = String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return k.length >= AGAINST_SAME_MIN ? k : null;
 }
 
 /**
@@ -754,11 +765,31 @@ export function rankAgainst(candidates, claim, { posts = [] } = {}) {
         why.push(`after publishing: written after the published post "${before[0].title}" (${before[0].date.slice(0, 10)})`);
       }
     }
-    out.push({ ...c, excerpt: t.excerpt, why, rank: Math.round((weight + 4 * (c.similarity ?? 0)) * 1000) / 1000 });
+    out.push({ ...c, excerpt: t.excerpt, sentence: t.sentence, why,
+               rank: Math.round((weight + 4 * (c.similarity ?? 0)) * 1000) / 1000 });
   }
   out.sort((a, b) => b.rank - a.rank || (b.similarity ?? 0) - (a.similarity ?? 0));
   const seen = new Set();
-  return out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
+  const byKey = out.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true)));
+  // One row per cue sentence: the best-ranked copy stays, and the other notes
+  // holding the same sentence are named on it (`also_in`), so nothing is hidden
+  // and the slots go to different pushback.
+  const kept = new Map();
+  const rows = [];
+  for (const r of byKey) {
+    const k = sentenceKey(r.sentence);
+    const first = k && kept.get(k);
+    if (first) {
+      if ((first.also_in ??= []).length < AGAINST_ALSO_IN)
+        first.also_in.push({ title: r.title ?? null, date: r.date ?? null,
+          ...(r.notion_id ? { notion_id: r.notion_id } : {}),
+          ...(r.link ? { link: r.link } : {}), ...(r.url ? { url: r.url } : {}) });
+      continue;
+    }
+    if (k) kept.set(k, r);
+    rows.push(r);
+  }
+  return rows;
 }
 
 export const AGAINST_EMPTY =
@@ -1122,7 +1153,7 @@ export const TOOLS = {
     class: "derived", domain: "mind", kind: "text",
     reads: ["t2_atom", "t1_notes", "t1_post"],
     description:
-      "Rows from the owner's OWN record that might cut against a claim. Call it before endorsing or building on a claim they hold, or when their confidence is rising with no new evidence. Retrieves what `whats_relevant` would for the claim, then re-ranks by cues in the text — revision ('I was wrong', 'no longer', 'used to think'), correction ('actually'), open questions, contrast ('but', 'however'), and notes written after earlier ones or after a published post on the same topic. Each row carries `excerpt` (verbatim, the owner's words — quote it as theirs), `title`, `date`, a link (`notion_id`, `link` or `url`) and `why`, the cue that fired. The cues match wording, not stance: YOU judge whether a row actually disagrees, and many will not. Pass `counter`, your own phrasing of the opposite claim, to also retrieve around that. An empty result does not mean nobody disagrees — the record holds almost no outside views, so search the web for outside dissent.",
+      "Rows from the owner's OWN record that might cut against a claim. Call it before endorsing or building on a claim they hold, or when their confidence is rising with no new evidence. Retrieves what `whats_relevant` would for the claim, then re-ranks by cues in the text — revision ('I was wrong', 'no longer', 'used to think'), correction ('actually'), open questions, contrast ('but', 'however'), and notes written after earlier ones or after a published post on the same topic. Each row carries `excerpt` (verbatim, the owner's words — quote it as theirs), `title`, `date`, a link (`notion_id`, `link` or `url`) and `why`, the cue that fired. When the same sentence appears in several notes it comes back once, and `also_in` names the other notes that hold it. The cues match wording, not stance: YOU judge whether a row actually disagrees, and many will not. Pass `counter`, your own phrasing of the opposite claim, to also retrieve around that. An empty result does not mean nobody disagrees — the record holds almost no outside views, so search the web for outside dissent.",
     schema: {
       type: "object",
       properties: {
@@ -1210,6 +1241,7 @@ export const TOOLS = {
         ...(r.link ? { link: r.link } : {}),
         ...(r.url ? { url: r.url } : {}),
         why: r.why,
+        ...(r.also_in ? { also_in: r.also_in } : {}),
         similarity: r.similarity,
         ...(r.via === "counter" ? { via: "counter" } : {}),
       }));
