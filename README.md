@@ -169,6 +169,15 @@ skipped); a linked page with the same title as a note shown is left out as a
 copy. The record is published nightly, so today's chats are not in it: search
 past chats for those.
 
+**`context_for` searches a topic, not the caller's guess** (ADR-0042). An
+agent that writes its guess into the query ("therapists charging $300") gets
+back what agrees with the guess, and every excerpt still checks out. So the
+description asks for a neutral topic, and an optional `counter` (the opposite
+view, in the caller's words) retrieves tensions around that too; those rows
+carry `via: "counter"`, and `notes` stays what sits near the idea. Without a
+counter, an `idea` carrying a number or an assertion ("is", "should",
+"proves", "resists") gets a `note` saying so. It advises; it does not refuse.
+
 **The brief is a tool as well as a resource** (ADR-0041). The standing
 context — who you are, hard constraints, rhythm, what the surface can answer —
 is the `exo://brief` resource and the no-argument `brief` tool, both reading the
@@ -390,6 +399,7 @@ ones:
 | [0039](docs/adr/0039-a-migration-stamp-is-not-a-date.md) | a migration stamp is not a date; an undated note is absent from the timeline, not filed under the move |
 | [0040](docs/adr/0040-a-small-models-account-of-the-owner-does-not-leave.md) | a small model's account of the owner does not leave; chat topics carry no machine summary |
 | [0041](docs/adr/0041-the-brief-is-also-a-tool.md) | the brief is also a tool, because a client can always-allow a tool and not a resource |
+| [0042](docs/adr/0042-context-for-searches-a-topic-not-the-callers-guess.md) | `context_for` searches a topic, not the caller's guess, and takes a counter |
 
 ## Contributing
 
