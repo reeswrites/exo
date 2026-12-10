@@ -201,6 +201,10 @@ owner does the thinking. `quick` stays in the record; `full` tells the caller
 to search the web for outside views as well. Its tensions count only cues in a
 sentence naming the idea's words, and each note's excerpt is its best quotable
 span. It is as fresh as the last nightly publish: today's chats are not in it.
+Its `idea` is a topic, not the caller's guess: a guess in the query retrieves
+what agrees with it. A `counter`, the opposite view in the caller's words, is
+retrieved around for tensions too, and an `idea` that reads like a stance with
+no counter gets a note saying so (ADR-0042).
 
 ### landing
 The directory a source's notes land in, `notes/raw/<source>/`, one per source.

@@ -70,6 +70,8 @@ conclusion written for the owner.**
 - Empty sections do not mean nobody disagrees; the description, the empty notes
   and the top-level note all say so, because the record holds almost no
   outside views.
+- A stance in `idea` biases every section at once; ADR-0042 adds `counter` and
+  a note for stance-laden ideas.
 - Standing memories are not a section yet. Add one if calls show the gap.
 - Whether to keep an association the owner likes, and where, is their open
   question. Nothing here writes, and any keeping would be an instance procedure

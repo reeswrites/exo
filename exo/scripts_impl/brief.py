@@ -416,7 +416,8 @@ def build(served_counts: dict[str, int] | None = None,
     A("Ask by meaning, not by table. Each tool's own description says more. Available:")
     A(f"- **Ideas and {config.OWNER_POSSESSIVE} thinking** — call `context_for` first: one call "
       "returns their notes, others' views from saves, tensions, links and open threads, "
-      "each labelled whose words; offer associations, not conclusions. The record is "
+      "each labelled whose words; offer associations, not conclusions. Pass a neutral "
+      "topic, not your guess, and `counter` for the opposite view. The record is "
       "published nightly, so today's chats are not in it yet: search past chats for those")
     A(f"- **{config.OWNER_POSSESSIVE} notes** — {counts.get('t1_notes', 0):,} of them plus "
       f"{counts.get('t2_atom', 0):,} quotable spans; `whats_relevant` searches both by "

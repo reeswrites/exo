@@ -52,7 +52,9 @@ the later ones. Do not jump to the surface that looks most relevant.
 
 Where `context_for` is offered, `context_for(topic, depth: "full")` covers
 steps 1, 6 and 8 plus pushback and links in one call, each section labelled
-whose words it holds (ADR-0034). Start there, then go on to the steps it does
+whose words it holds (ADR-0034). Pass the topic, not your guess about it, and
+pass `counter`, the opposite view, so pushback is retrieved around it too
+(ADR-0042). Start there, then go on to the steps it does
 not cover (bodies, drafts, conversations).
 
 Where the question is whether they still hold a position, call `against` with

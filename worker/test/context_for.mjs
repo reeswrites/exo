@@ -5,7 +5,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { TOOLS, CLASSES, DOMAINS, KINDS, MAX_BYTES, CONTEXT_SECTIONS, CONTEXT_DEPTHS, AGAINST_EMPTY,
-         fitSections, bestPassage, overlap, contentWords, quotableSpan, quotableLines, pickSpan } from "../src/tools.js";
+         fitSections, bestPassage, overlap, contentWords, quotableSpan, quotableLines, pickSpan, stanceCues } from "../src/tools.js";
 
 let fails = 0;
 const ok = (c, m) => { console.log(`${c ? "  ok  " : "  FAIL"} ${m}`); if (!c) fails++; };
@@ -26,6 +26,9 @@ ok(/full.*search the web/i.test(t.description), "full mode tells the caller to s
 ok(t.schema.required.join() === "idea" && !("offset" in t.schema.properties) && !("cursor" in t.schema.properties),
    "idea is required; no offset or cursor (ADR-0007)");
 ok(!/\b(INSERT|UPDATE|DELETE|DROP|CREATE|fetch\()/.test(t.run.toString()), "read-only, and fetches nothing from the web");
+ok(t.schema.properties.counter && !t.schema.required.includes("counter"), "counter is an optional parameter (ADR-0042)");
+ok(/NEUTRAL TOPIC, NOT YOUR STANCE/.test(t.description) && /Pass `counter`/.test(t.description),
+   "the description says: pass a neutral topic, not your stance; pass counter for the opposite view");
 
 console.log("\n── helpers ──");
 const w = contentWords("hedonic expansionism and acquired taste");
@@ -173,6 +176,32 @@ savesPublished = false;
 const wds = await t.run(env, { idea: IDEA }, ctx);
 ok(/words only/.test(wds.sections.others.scope), "no saves index: words only, and said so");
 savesPublished = true;
+
+console.log("\n── a stance in the idea; the counter-phrasing (ADR-0042) ──");
+ok(stanceCues("Seattle therapists charging $300").some((c) => c.cue === "number" && c.match === "$300"), "a dollar amount is a stance cue");
+ok(stanceCues("strong convictions resist being misled").some((c) => c.cue === "assertion"), "an assertive verb is a stance cue");
+ok(stanceCues("remote work is better than office work").length >= 1, "'X is better than Y' is a stance");
+ok(stanceCues(IDEA).length === 0 && stanceCues("loneliness and emotional sharing").length === 0, "a bare topic is not");
+ok(stanceCues("What is hedonic expansionism?").length === 0, "a copula in a question is a topic, not a claim");
+ok(stanceCues("music in 2019").length === 0, "a bare year is a topic, not a guess");
+ok(!/reads like a stance/.test(r.note), "a neutral idea gets no stance note");
+const st = await t.run(env, { idea: "acquired taste is always expansion" }, ctx);
+ok(/reads like a stance/.test(st.note) && /neutral topic/.test(st.note) && /`counter`/.test(st.note),
+   "a stance-laden idea: the note says pass a neutral topic and a counter");
+ok(st.rows.length > 0, "and the call still answers: the check advises, it does not refuse");
+const sc = await t.run(env, { idea: "acquired taste is always expansion", counter: "cooking soup is its own pleasure" }, ctx);
+ok(!/reads like a stance/.test(sc.note) && sc.counter === "cooking soup is its own pleasure",
+   "with a counter passed, no stance note, and the answer echoes the counter");
+ok(!sc.rows.some((x) => x.section === "notes" && x.notion_id === "nid3"),
+   "a note near only the counter never shows in notes: notes are what sits near the idea");
+const ct = sc.rows.filter((x) => x.section === "tensions");
+ok(ct.some((x) => x.via === "counter" && x.title === "Soup" && x.excerpt === "Soup is good."
+             && x.why.some((w) => /near the counter/.test(w))),
+   "tensions: a row retrieved for the counter is offered, verbatim, labelled via counter");
+ok(ct.length <= CONTEXT_DEPTHS.quick.tensions && ct.some((x) => x.why.some((w) => w.startsWith("revision"))),
+   "and the counter row does not push the cued revision out");
+ok(/counter-phrasing/.test(sc.sections.tensions.scope), "the tensions scope counts the counter's rows");
+ok(!r.rows.some((x) => x.via === "counter") && !("counter" in r), "without a counter, nothing is labelled via counter");
 
 console.log("\n── excerpts: the best quotable span ──");
 ok(!quotableSpan("> Belief · Open question · confidence Unstated"), "a quoted register line is not quotable");

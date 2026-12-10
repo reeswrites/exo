@@ -994,6 +994,40 @@ const CONTEXT_SHARE = { notes: 0.34, others: 0.2, tensions: 0.2, linked: 0.13, t
 export const CONTEXT_SECTIONS = Object.keys(CONTEXT_SHARE);
 const CONTEXT_POOL = 48;
 const CONTEXT_SAVES_POOL = 24;
+// The counter-phrasing's own pool, for tensions only (ADR-0042). It shares the
+// D1 bind list with the idea's pool, like `against`'s counter does.
+const CONTEXT_COUNTER_POOL = 24;
+
+/**
+ * Does `idea` read like a stance rather than a topic? (ADR-0042)
+ *
+ * A caller that puts its own guess into the query ("therapists charging $300",
+ * "strong convictions resist being misled") retrieves what agrees with the
+ * guess, and every excerpt still checks out. The server has no model to write a
+ * neutral phrasing or a counter, so it only notices the shape and says so.
+ * Cheap and deterministic, so it errs both ways: a number in a quote the owner
+ * gave is fine, and a stance worded as a bare topic slips past. Numbers and
+ * strong verbs count in any form; a bare copula ("is", "are") only outside a
+ * question, because "what is X?" is a topic and "X is Y" is a claim.
+ */
+export const STANCE_CUES = [
+  // A price, a percentage, a count. A bare year is a topic ("music in 2019"), not a guess.
+  { cue: "number", re: /[$€£¥]\s?\d[\d,.]*\w*|\d[\d,.]*\s?(?:%|percent\b)|\b(?!(?:19|20)\d\d\b)\d[\d,.]*\d|\b(?!(?:19|20)\d\d\b)\d\b/i },
+  { cue: "assertion", re: /\b(should(?:n'?t)?|must|proves?|proved|proven|shows? that|showed|shown that|causes?|caused|resists?|resisted|beats?|outperforms?|undermines?|always|never|better than|worse than|more than|less than|the best|the worst)\b/i },
+  { cue: "copula", question: false, re: /\b(is|are|was|were|isn'?t|aren'?t|wasn'?t|weren'?t|will|won'?t|can'?t|cannot|does|doesn'?t|do|don'?t)\b/i },
+];
+export function stanceCues(idea) {
+  const s = String(idea ?? "").trim();
+  const question = /\?\s*$/.test(s);
+  return STANCE_CUES.filter((c) => !(question && c.question === false))
+    .map((c) => ({ cue: c.cue, m: s.match(c.re) })).filter((x) => x.m)
+    .map(({ cue, m }) => ({ cue, match: m[0].trim() }));
+}
+export const STANCE_NOTE = (cues) =>
+  `\`idea\` reads like a stance, not a topic (${cues.map((c) => `${c.cue}: "${c.match}"`).join(", ")}). `
+  + "A query that carries a guess retrieves what agrees with it. If this is your own guess, call again with "
+  + "a neutral topic (the subject, no number or verdict), and pass `counter`, the opposite view in your words, "
+  + "so tensions are retrieved around it too. If it is the owner's own claim or a quote they gave you, pass `counter`.";
 
 export const CONTEXT_LABELS = {
   "notes": { class: "authored", tier: "T1",
@@ -1075,17 +1109,19 @@ export const TOOLS = {
     class: "lens", domain: "*", kind: "mixed",
     reads: ["t1_notes", "t2_atom", "t1_post", "t0_raindrop", "t1_link", "t2_link", "t1_open_thread"],
     description:
-      "USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. It is for ASSOCIATING, not concluding: use it to point out connections ('this connects to your note X', 'this cuts against Y', 'this touches your open question Z') and at most offer a short pitch of an association worth exploring. Do NOT write a synthesis or conclusion for them — the thinking is theirs. One call returns what associating needs, each section labelled with whose words it holds: `notes` (their notes and published posts, verbatim — quote as theirs), `others` (saves: other people's words, never quote as the owner's; only `owner_note` is theirs), `tensions` (rows from their own record that might cut against the idea, with the cue that fired; a cue counts only in a sentence naming the idea's words — you judge whether they disagree), `linked` (notes connected to the top hit by links they made, or one machine suggestion, labelled) and `threads` (their open questions on it). Each row appears once; `ref` points back at it. depth 'quick' (default) is small and covers their own record only. depth 'full' is for a longer dig: bigger budgets and two-hop links — and in full mode ALSO search the web for outside views and label them as from the web, not their record. Pass `seed` (a notion_id) to start the links from a specific note. EMPTY SECTIONS DO NOT MEAN NOBODY DISAGREES: the record holds almost no outside views. For the whole text of one note, follow up with notes_on(full:true). SAME-DAY GAP: the record is published nightly, so today's chats and notes are not in it yet — for thinking from today, also search past chats (or the owner's Notion Attention threads). Read-only: it stores nothing.",
+      "USE THIS FIRST when the question is about an idea or about the owner's thinking — a few keywords, a question, a quote they want to connect to what they already think. It is for ASSOCIATING, not concluding: use it to point out connections ('this connects to your note X', 'this cuts against Y', 'this touches your open question Z') and at most offer a short pitch of an association worth exploring. Do NOT write a synthesis or conclusion for them — the thinking is theirs. One call returns what associating needs, each section labelled with whose words it holds: `notes` (their notes and published posts, verbatim — quote as theirs), `others` (saves: other people's words, never quote as the owner's; only `owner_note` is theirs), `tensions` (rows from their own record that might cut against the idea, with the cue that fired; a cue counts only in a sentence naming the idea's words — you judge whether they disagree), `linked` (notes connected to the top hit by links they made, or one machine suggestion, labelled) and `threads` (their open questions on it). Each row appears once; `ref` points back at it. depth 'quick' (default) is small and covers their own record only. depth 'full' is for a longer dig: bigger budgets and two-hop links — and in full mode ALSO search the web for outside views and label them as from the web, not their record. PASS A NEUTRAL TOPIC, NOT YOUR STANCE: `idea` is what retrieval searches around, so a guess in it ('therapists charging $300', 'strong convictions resist being misled') brings back what agrees with the guess while every excerpt still checks out — name the subject instead ('therapist fees', 'conviction and being misled'). Pass `counter`, the opposite view in your words, to also retrieve tensions around it; rows found that way carry `via: 'counter'`. When `idea` carries a number or an assertion and no `counter` is passed, the answer's `note` says so. Pass `seed` (a notion_id) to start the links from a specific note. EMPTY SECTIONS DO NOT MEAN NOBODY DISAGREES: the record holds almost no outside views. For the whole text of one note, follow up with notes_on(full:true). SAME-DAY GAP: the record is published nightly, so today's chats and notes are not in it yet — for thinking from today, also search past chats (or the owner's Notion Attention threads). Read-only: it stores nothing.",
     schema: {
       type: "object",
       properties: {
-        idea: { type: "string", description: "The idea, question or keywords, in a sentence or a pasted quote." },
+        idea: { type: "string", description: "The topic, question or keywords — neutral, not your guess or verdict (no numbers you assumed, no 'X is/should/proves Y'). A pasted quote the owner gave you is fine." },
+        counter: { type: "string", description: "Optional: the opposite view, phrased by you. Tensions are also retrieved around it, so the record's pushback is not filtered through your own framing." },
         depth: { type: "string", description: "quick (default: ordinary answers, own record only) | full (a longer dig; also search the web for outside views)" },
         seed: { type: "string", description: "Optional notion_id of a note to start the linked section from." },
       },
       required: ["idea"],
     },
-    async run(env, { idea, depth, seed }, ctx) {
+    async run(env, { idea, depth, seed, counter }, ctx) {
+      counter = String(counter ?? "").trim() || null;
       const mode = String(depth ?? "").trim().toLowerCase() === "full" ? "full" : "quick";
       const B = CONTEXT_DEPTHS[mode];
       const words = contentWords(idea);
@@ -1101,14 +1137,26 @@ export const TOOLS = {
       // Embedded once: the shown notes' spans are scored against it again below.
       const qvec = await embed(env, idea);
       const hits = (await search(env, idea, { k: CONTEXT_POOL, qvec })) ?? [];
-      const atomIds = [...new Set(hits.filter((h) => h.kind === "atom").map((h) => h.id))];
+      // The counter-phrasing's pool feeds tensions only (ADR-0042): `notes` stays
+      // what sits near the idea, and a row near only the counter is never
+      // presented as the owner's writing on the idea itself. As in `against`,
+      // a row is `via: counter` when it sits closer to the counter than to the idea.
+      const hitKey = (h) => `${h.kind}:${h.id ?? h.ref}`;
+      const ideaScore = new Map(hits.map((h) => [hitKey(h), h.score]));
+      const counterHits = counter
+        ? ((await search(env, counter, { k: CONTEXT_COUNTER_POOL })) ?? [])
+          .filter((h) => !(ideaScore.get(hitKey(h)) >= h.score))
+        : [];
+      const counterBy = new Map(counterHits.map((h) => [hitKey(h), h]));
+      const pool = [...hits, ...counterHits.filter((h) => !ideaScore.has(hitKey(h)))];
+      const atomIds = [...new Set(pool.filter((h) => h.kind === "atom").map((h) => h.id))];
       const atoms = new Map();
       if (atomIds.length && await has("t2_atom")) {
         for (const r of await q(env,
           `SELECT id, text, origin_ref FROM t2_atom WHERE id IN (${list(atomIds)})`, ...atomIds)) atoms.set(r.id, r);
       }
       const refs = [...new Set([
-        ...hits.filter((h) => h.kind === "note").map((h) => h.ref),
+        ...pool.filter((h) => h.kind === "note").map((h) => h.ref),
         ...[...atoms.values()].map((a) => a.origin_ref),
       ].filter(Boolean))];
       const notes = new Map();
@@ -1117,7 +1165,7 @@ export const TOOLS = {
           `SELECT origin_ref, title, substr(COALESCE(created, ''), 1, 10) AS created, notion_id, link, body
            FROM t1_notes WHERE origin_ref IN (${list(refs)})`, ...refs)) notes.set(r.origin_ref, r);
       }
-      const slugs = [...new Set(hits.filter((h) => h.kind === "post").map((h) => h.ref).filter(Boolean))];
+      const slugs = [...new Set(pool.filter((h) => h.kind === "post").map((h) => h.ref).filter(Boolean))];
       const postRows = new Map();
       if (slugs.length && await has("t1_post")) {
         for (const r of await q(env,
@@ -1128,8 +1176,12 @@ export const TOOLS = {
       // Group hits by source: a span and its note are one note; its best span
       // is the excerpt, because that is the passage that matched.
       const sources = new Map();
+      const counterSources = new Map();   // near the counter only: tensions may name them, notes never show them
       const candidates = [];
-      for (const h of hits) {
+      for (const h of pool) {
+        const via = counterBy.has(hitKey(h)) ? "counter" : undefined;
+        // A candidate's similarity is to the phrasing it sits closer to.
+        const sim = via ? counterBy.get(hitKey(h)).score : h.score;
         let key, src, text;
         if (h.kind === "atom") {
           const a = atoms.get(h.id);
@@ -1140,22 +1192,23 @@ export const TOOLS = {
           src = { kind: "draft", title: n?.title ?? h.label, date: n?.created || null,
                   notion_id: n?.notion_id || h.notion_id || null, link: n?.link || null,
                   body: notHis(h) ? a.text : (n?.body ?? a.text), ref: a.origin_ref, mixed: notHis(h) };
-          candidates.push({ key, kind: "span", text, date: src.date, similarity: h.score, title: src.title });
+          candidates.push({ key, kind: "span", text, date: src.date, similarity: sim, title: src.title, via });
         } else if (h.kind === "note") {
           const n = notes.get(h.ref);
           if (!n || notHis(h)) continue;   // `notes` is quoted as theirs
           key = `note:${h.ref}`; text = null;
           src = { kind: "draft", title: n.title, date: n.created || null, notion_id: n.notion_id || null,
                   link: n.link || null, body: n.body, ref: h.ref };
-          candidates.push({ key, kind: "note", text: n.body, date: src.date, similarity: h.score, title: n.title });
+          candidates.push({ key, kind: "note", text: n.body, date: src.date, similarity: sim, title: n.title, via });
         } else if (h.kind === "post") {
           const p = postRows.get(h.ref);
           if (!p) continue;
           key = `post:${h.ref}`; text = null;
           src = { kind: "published", title: p.title, date: p.published || null,
                   url: p.url || postUrl(env, h.ref).url || null, body: p.body };
-          candidates.push({ key, kind: "post", text: p.body, date: src.date, similarity: h.score, title: p.title });
+          candidates.push({ key, kind: "post", text: p.body, date: src.date, similarity: sim, title: p.title, via });
         } else continue;
+        if (!ideaScore.has(hitKey(h))) { if (!counterSources.has(key)) counterSources.set(key, src); continue; }
         const had = sources.get(key);
         if (!had) sources.set(key, { ...src, key, score: h.score, span: text, spanScore: text ? h.score : -1 });
         else {
@@ -1266,10 +1319,33 @@ export const TOOLS = {
         .map((c) => ({ key: c.key, title: c.title, date: c.date })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
       // Only cues in a sentence naming the idea's words count here: a stray "?"
       // elsewhere in a matched note is not a tension with this idea.
-      const tense = rankAgainst(candidates, idea, { posts, nearOnly: true });
-      bySection.tensions = tense.slice(0, B.tensions).map((r) => {
+      // With a counter, a sentence naming the counter's words is near too.
+      const cued = rankAgainst(candidates, counter ? `${idea} ${counter}` : idea, { posts, nearOnly: true });
+      // A row retrieved for the counter needs no cue: sitting near the opposite
+      // view is the reason to look at it. It comes after the cued rows, and the
+      // best one is kept in view, so a counter the caller passed is never
+      // crowded out of a two-row section.
+      const cuedKeys = new Set(cued.map((r) => r.key));
+      const counterWords = contentWords(counter ?? "");
+      const near = [];
+      for (const c of candidates.filter((x) => x.via === "counter" && !cuedKeys.has(x.key))
+        .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))) {
+        if (cuedKeys.has(c.key)) continue;
+        const plain = plainLines(c.text);
+        if (!plain.trim()) continue;
+        cuedKeys.add(c.key);
+        near.push({ ...c, excerpt: bestPassage(plain, counterWords, AGAINST_EXCERPT),
+                    why: ["near the counter: retrieved for the counter-phrasing, not for a cue in the text"] });
+      }
+      const tense = [...cued, ...near];
+      const slots = tense.slice(0, B.tensions);
+      if (counter && slots.length && !slots.some((r) => r.via === "counter")) {
+        const best = tense.find((r) => r.via === "counter");
+        if (best) slots[slots.length - 1] = best;
+      }
+      bySection.tensions = slots.map((r) => {
         const ref = shown.get(r.key);
-        const src = sources.get(r.key);
+        const src = sources.get(r.key) ?? counterSources.get(r.key);
         // A row shown above is referred to, not repeated; its cue sentence is
         // kept only when the excerpt above does not already hold it.
         const seen = ref && excerptOf.get(ref)?.includes(String(r.excerpt).replace(/^…|…$/g, "").trim());
@@ -1279,9 +1355,11 @@ export const TOOLS = {
             ...(src?.notion_id ? { notion_id: src.notion_id } : {}), ...(src?.url ? { url: src.url } : {}) }),
           ...(seen ? {} : { excerpt: r.excerpt, excerpt_class: "authored" }),
           why: r.why,
+          ...(r.via === "counter" ? { via: "counter" } : {}),
         };
       });
-      scope.tensions = `${tense.length} of the ${candidates.length} retrieved rows carry a revision, correction, question or contrast cue in a sentence naming the idea's words`;
+      scope.tensions = `${cued.length} of the ${candidates.length} retrieved rows carry a revision, correction, question or contrast cue in a sentence naming the ${counter ? "idea's or the counter's" : "idea's"} words`
+        + (counter ? `; ${counterHits.length} retrieved rows sit closer to the counter-phrasing than to the idea, ${near.length} of them offered for that alone` : "");
 
       // ── linked: neighbors, seeded from `seed` or the top note ──
       const start = seed || ranked.find((s) => s.notion_id)?.notion_id || null;
@@ -1332,8 +1410,9 @@ export const TOOLS = {
       }
 
       // ── one budget for everything ──
+      const stance = counter ? [] : stanceCues(idea);
       const envelope = (fit) => ({
-        idea, depth: mode,
+        idea, ...(counter ? { counter } : {}), depth: mode,
         sections: Object.fromEntries(CONTEXT_SECTIONS.map((s) => {
           const n = fit ? fit.kept[s].length : 0;
           const held = fit ? fit.held[s] : 0;
@@ -1345,7 +1424,8 @@ export const TOOLS = {
             ...(!available[s] ? { note: "this zone is held on this instance — not the same as nothing found" } : {}),
           }];
         })),
-        note: "Empty sections do not mean nobody disagrees: this record holds almost no outside views."
+        note: (stance.length ? STANCE_NOTE(stance) + " " : "")
+          + "Empty sections do not mean nobody disagrees: this record holds almost no outside views."
           + (mode === "full"
             ? " Full mode: also search the web for outside views, and label them as from the web, not their record."
             : " For a deeper dig, call again with depth 'full'.")
