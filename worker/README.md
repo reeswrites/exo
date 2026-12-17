@@ -151,6 +151,7 @@ EXO_HOME=/path/to/your-instance node test/sqlcheck.mjs # every query, against th
 node test/against.mjs                                   # no bundle: in-memory fixtures
 node test/context_for.mjs                               # likewise
 node test/brief_tool.mjs                                # no bundle: the brief as a tool
+node test/dropped.mjs                                   # no bundle: dropped films (ADR-0043)
 node test/verify-embedding-space.mjs https://<your-worker>.workers.dev <token>
 ```
 

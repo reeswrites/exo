@@ -410,6 +410,9 @@ def build(served_counts: dict[str, int] | None = None,
     # t0_book is the whole library; only the read shelf is consumption.
     read_n = _one(con, f"SELECT count(*) FROM {P('t0_book')} WHERE shelf = 'read'")
     toread_n = _one(con, f"SELECT count(*) FROM {P('t0_book')} WHERE shelf = 'to-read'")
+    # Films on the didn't-finish list (ADR-0043) are rows in t0_film but were not
+    # watched. Zero on an instance whose film zone predates the column.
+    dropped_n = _one(con, f"SELECT count(*) FROM {P('t0_film')} WHERE status = 'dropped'")
 
     section("index")
     A("## What you can ask this surface for")
@@ -446,7 +449,9 @@ def build(served_counts: dict[str, int] | None = None,
               if counts.get("t0_music_tag", 0) else "")
     A(f"- **what has been consumed** — {counts.get('t0_music', 0):,} scrobbles"
       f"{albums}, {read_n:,} books read and {toread_n:,} shelved to-read, "
-      f"{counts.get('t0_film', 0):,} films, {counts.get('t0_tv', 0):,} tv shows "
+      f"{counts.get('t0_film', 0) - dropped_n:,} films"
+      + (f" (and {dropped_n:,} started and dropped: `ratings(dropped:true)`)" if dropped_n else "")
+      + f", {counts.get('t0_tv', 0):,} tv shows "
       f"({episodes:,} episodes), {beers_distinct:,} beers across "
       f"{counts.get('t0_beer', 0):,} check-ins (only {beers_repeat:,} drunk twice — "
       "a return says more than a score). `consumption` for shape, `taste` for "

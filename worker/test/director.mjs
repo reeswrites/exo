@@ -7,8 +7,8 @@ import { TOOLS } from "../src/tools.js";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`CREATE TABLE t0_film (id TEXT, title TEXT, year TEXT, rating TEXT, avg_rating TEXT,
-  director TEXT, origin_ref TEXT, created TEXT)`);
-const ins = db.prepare("INSERT INTO t0_film VALUES (?,?,?,?,?,?,?,?)");
+  director TEXT, origin_ref TEXT, created TEXT, status TEXT)`);
+const ins = db.prepare("INSERT INTO t0_film VALUES (?,?,?,?,?,?,?,?,'watched')");
 ins.run("a", "Women in Love", "1969", "4", "3.6", "Ken Russell", "https://boxd.it/a", "2024-01-05");
 ins.run("b", "The Devils", "1971", "", "4.0", "Ken Russell", "https://boxd.it/b", "2024-03-01");
 ins.run("c", "Fargo", "1996", "4.5", "4.1", "Joel Coen, Ethan Coen", "https://boxd.it/c", "2023-05-01");

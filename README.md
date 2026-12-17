@@ -178,6 +178,14 @@ carry `via: "counter"`, and `notes` stays what sits near the idea. Without a
 counter, an `idea` carrying a number or an assertion ("is", "should",
 "proves", "resists") gets a `note` saying so. It advises; it does not refuse.
 
+**A dropped film is a film with a status** (ADR-0043). A film started and
+abandoned is in no Letterboxd export, so "have I seen X?" said "not in the
+record" and it got recommended back. `fetch-letterboxd-dropped` reads a
+"didn't finish" list the owner keeps; each film lands in `t0_film` with
+`status: 'dropped'`, no date and no rating. `ratings(title:)` returns the
+status, `ratings(dropped:true)` lists them, and `consumption`/`medium` count
+them apart from what was watched.
+
 **The brief is a tool as well as a resource** (ADR-0041). The standing
 context — who you are, hard constraints, rhythm, what the surface can answer —
 is the `exo://brief` resource and the no-argument `brief` tool, both reading the
@@ -288,6 +296,8 @@ overwrite it with an empty or shrunken answer:
 ```bash
 uv run exo fetch-lastfm         # scrobbles (LASTFM_API_KEY, LASTFM_USER)
 uv run exo fetch-letterboxd     # film diary (RSS window)
+uv run exo fetch-letterboxd-dropped  # a "didn't finish" list, whole (LETTERBOXD_USER,
+                                #   LETTERBOXD_DROPPED_LIST = the list's slug; ADR-0043)
 uv run exo fetch-untappd        # check-ins (RSS window)
 uv run exo fetch-goodreads      # shelves (GOODREADS_USER_ID) — Goodreads retired
                                 #   its RSS in late 2026; this now 404s

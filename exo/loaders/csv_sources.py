@@ -106,8 +106,17 @@ def lastfm() -> list[Row]:
     return rows + [r for r in cached if r.created and r.created > cutoff]
 
 
+# Film payload fields that are labels or enrichment rather than the record of
+# the watch, and so stay out of a film's id (see `_film` below).
+_NOT_IDENTITY = ("director", "status")
+
+
 def letterboxd() -> list[Row]:
-    """Film ratings. Header: Date,Name,Year,Letterboxd URI,Rating."""
+    """Film ratings. Header: Date,Name,Year,Letterboxd URI,Rating.
+
+    Every row carries `status`: 'watched', or 'dropped' for a film on the
+    owner's didn't-finish list (ADR-0043).
+    """
     path = config.latest("letterboxd_ratings*.csv")
     if not path:
         return []
@@ -129,7 +138,12 @@ def letterboxd() -> list[Row]:
         # a backfilled name re-mint 720 films would announce the whole library as
         # newly seen. The id is exactly what it was before the field existed.
         payload["director"] = _hit(payload["title"], payload["year"]).get("director") or ""
-        ident = {k: v for k, v in payload.items() if k != "director"}
+        # Status is a label on the film, not part of what Letterboxd recorded
+        # about the watch, and it is set after the merge below. Kept out of the
+        # id for the director's reason: adding the column must not re-mint the
+        # library, and a film moving on or off the dropped list is the same film.
+        payload.setdefault("status", "watched")
+        ident = {k: v for k, v in payload.items() if k not in _NOT_IDENTITY}
         return Row(tier="t0", zone="film", source="letterboxd", author="external",
                    created=created, origin_ref=origin_ref, payload=payload,
                    id=stable_id("letterboxd", "film", *[ident[k] for k in sorted(ident)]))
@@ -165,7 +179,27 @@ def letterboxd() -> list[Row]:
     def _film_key(r):
         return ((r.payload.get("title") or "").strip().lower(),
                 str(r.payload.get("year") or "").strip())
-    return _merge(rows, cached, _film_key)
+    films = _merge(rows, cached, _film_key)
+
+    # The didn't-finish list (`exo fetch-letterboxd-dropped`, ADR-0043). Titles
+    # only: no date, no rating. A film already logged as watched stays watched,
+    # untouched: the owner's call (2026-12-17), since a logged watch is the
+    # stronger record and a drop may have been finished later. Only a film never
+    # logged is added, undated and unrated. Same title+year identity as
+    # everything above, so a dropped film cannot appear twice.
+    index = {_film_key(r): i for i, r in enumerate(films)}
+    for d in _cache("letterboxd-dropped-cache.json").get("films", []):
+        title, year = d.get("name", ""), str(d.get("year") or "")
+        if not title:
+            continue
+        k = (title.strip().lower(), year.strip())
+        if k in index:
+            continue
+        index[k] = len(films)
+        films.append(_film(None, d.get("letterboxd_uri", ""),
+                           {"title": title, "year": year, "rating": "",
+                            "avg_rating": _avg(title, year), "status": "dropped"}))
+    return films
 
 
 def goodreads() -> list[Row]:

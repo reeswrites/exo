@@ -81,7 +81,8 @@ def _average(uri: str) -> float | None:
 
 
 def _films() -> list[tuple[str, str, str]]:
-    """(title, year, uri) from the ratings CSV plus the diary cache, deduped.
+    """(title, year, uri) from the ratings CSV, the diary cache and the
+    didn't-finish list, deduped.
 
     Both sources, because they disagree: the CSV is a dated export and the cache
     is the RSS window ahead of it. This mirrors what the loader unions, so the
@@ -97,7 +98,10 @@ def _films() -> list[tuple[str, str, str]]:
                 if title and uri:
                     out.setdefault(_key(title, year), (title, year, uri))
     watched, _ = _fetch.read_cache("letterboxd-cache.json", "watched")
-    for entry in watched:
+    # The didn't-finish list too (ADR-0043): a dropped film is a row in t0_film,
+    # and "which Ken Russell films have I tried" should reach it.
+    dropped, _ = _fetch.read_cache("letterboxd-dropped-cache.json", "films")
+    for entry in watched + dropped:
         title, year = entry.get("name", ""), str(entry.get("year") or "")
         uri = entry.get("letterboxd_uri", "")
         if title and uri:

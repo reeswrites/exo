@@ -44,6 +44,13 @@ The record is one place, divided by **who may write**, not by what the data is.
 What the outside world recorded about you: scrobbles, ratings, checkins, saves.
 Written only by ingest loaders. You do not author T0; you generate it by living.
 
+### dropped
+A film started and not finished. Letterboxd has no such status, so it comes
+from a list the owner keeps (`fetch-letterboxd-dropped`) and lands in `t0_film`
+with `status = 'dropped'`, undated and unrated. A film also logged as watched
+stays `watched` (watched wins).
+Tried and abandoned, never "unseen", and never counted as watched (ADR-0043).
+
 ### T1 — authored
 Your words and your records — notes, visits, verdicts, recipes, the item spine.
 Written only by you, by hand. The original is wherever you write — Notion, for
