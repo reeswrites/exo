@@ -530,7 +530,10 @@ export const KINDS = ["event", "judgement", "text", "entity", "pointer", "vector
 const FILM_META = [["director", "director"]];
 
 const RATINGS_SRC = {
-    films:       { table: "t0_film",   label: "title",      col: "rating",       scale: "0-5", url: "origin_ref", extra: FILM_META },
+    // `status` is 'watched' or 'dropped' (started, not finished: the owner's
+    // Letterboxd didn't-finish list, ADR-0043). A lookup returns it, so "have I
+    // seen X?" can say "you started it and stopped" instead of "not in the record".
+    films:       { table: "t0_film",   label: "title",      col: "rating",       scale: "0-5", url: "origin_ref", status: "status", extra: FILM_META },
     books:       { table: "t0_book",   label: "title",      col: "my_rating",    scale: "0-5", status: "shelf", where: "AND shelf IN ('read','partly-read')" },
     beer:        { table: "t0_beer",   label: "beer_name",  col: "rating_score", scale: "0-5", extra: BEER_META },
     restaurants: { table: "t1_visits", label: "restaurant", col: "rating",       scale: "0-10" },
@@ -587,10 +590,41 @@ async function ratingsLookup(env, { medium, title, director }, ctx) {
   const what = director ? `director '${director}'` : `title '${title}'`;
   const note = capped.rows.length
     ? `lookup for ${what} in ${where}; rating null = logged without a rating`
+      + (out.some((r) => r.medium === "films" && r.status === "dropped")
+        ? "; a film with status 'dropped' was started and NOT finished (their didn't-finish list): treat it as tried and abandoned, not as unseen, and do not recommend it back"
+        : "")
     : director
       ? `no logged film directed by anyone matching '${director}'. Directors are filled in over a few nights after a film is logged, so a very recent watch may not carry one yet.`
       : `no title matching '${title}' in ${where}. Not in the record, which is good evidence but not proof: TV outside anime is in \`watching\`, and anything never logged is invisible here.`;
   return { ...capped, order: "recent", note: [capped.note, note].filter(Boolean).join(" \u00b7 ") };
+}
+
+/**
+ * `ratings(dropped:true)` — the films the owner started and did not finish
+ * (ADR-0043). The list carries no date and no rating, so the order is the
+ * title's and each row says only what was abandoned; a film logged and later
+ * put on the list keeps its date and rating.
+ */
+async function droppedFilms(env, ctx) {
+  const rows = await q(
+    env,
+    `SELECT title AS label, year, CAST(rating AS REAL) AS rating, origin_ref AS url,
+            substr(created,1,10) AS when_${selectMeta(FILM_META)}
+     FROM t0_film WHERE status = 'dropped'
+     ORDER BY lower(title), id
+     LIMIT ?`,
+    probe(ctx)
+  );
+  const out = rows.map((r) => {
+    const row = { medium: "films", status: "dropped", ...withMeta(r, FILM_META) };
+    if (!(row.rating > 0)) row.rating = null;
+    return row;
+  });
+  const capped = cap(out, ctx);
+  const note = capped.rows.length
+    ? "films started and not finished, from their Letterboxd didn't-finish list; undated and unrated unless the film was also logged. A drop is a signal about the film, not a verdict: it can mean bad timing as easily as dislike"
+    : "no dropped films in the record";
+  return { ...capped, order: "title", note: [capped.note, note].filter(Boolean).join(" \u00b7 ") };
 }
 
 // An attention thread's `Chats` cell, one claude.ai chat per line as
@@ -2481,7 +2515,8 @@ export const TOOLS = {
       // and 436 of its rows are to-read, so an unfiltered count reports 920
       // books read when the number is 443.
       const M = {
-        film:  { table: "t0_film",   unit: "films",      verdicts: "films",
+        // Dropped films (ADR-0043) are counted apart, like a to-read shelf.
+        film:  { table: "t0_film",   unit: "films",      verdicts: "films", where: "WHERE status <> 'dropped'",
                  rate: { col: "rating",       scale: "0-5",  label: "title",      url: "origin_ref" },
                  owns: "dvd", reviews: true },
         book:  { table: "t0_book",   unit: "books read", verdicts: "books", where: "WHERE shelf = 'read'",
@@ -2580,6 +2615,10 @@ export const TOOLS = {
         const [b] = await q(env, `SELECT count(*) AS n FROM t0_book WHERE shelf = 'to-read'`);
         rec.shelved_to_read = b?.n ?? 0;
       }
+      if (name === "film") {
+        const [f] = await q(env, `SELECT count(*) AS n FROM t0_film WHERE status = 'dropped'`);
+        rec.dropped = f?.n ?? 0;
+      }
 
       if (d.rate) {
         const r = d.rate;
@@ -2674,7 +2713,8 @@ export const TOOLS = {
       const T = {
         music: { table: "t0_music", where: "", total: MUSIC_TOTAL },
         books: { table: "t0_book",  where: "WHERE shelf = 'read'" },
-        films: { table: "t0_film",  where: "" },
+        // Dropped films (ADR-0043) are not consumed; they are counted apart.
+        films: { table: "t0_film",  where: "WHERE status <> 'dropped'" },
         tv:    { table: "t0_tv",    where: "" },
         beer:  { table: "t0_beer",  where: "" },
       };
@@ -2708,6 +2748,11 @@ export const TOOLS = {
           rec.distinct_beers = b?.distinct_beers ?? null;
           rec.repeat_count = b?.repeated ?? 0;
           rec.total_label = "check-ins";
+        }
+        if (name === "films") {
+          const [f] = await q(env, `SELECT count(*) AS n FROM t0_film WHERE status = 'dropped'`);
+          rec.total_label = "watched";
+          rec.dropped = f?.n ?? 0;
         }
         if (name === "books") {
           const [b] = await q(env, `SELECT count(*) AS n FROM t0_book WHERE shelf = 'to-read'`);
@@ -3339,7 +3384,7 @@ export const TOOLS = {
       beer: ["t0_beer"], restaurants: ["t1_visits"], anime: ["t0_anime"],
     })[medium] ?? ["t0_anime", "t0_beer", "t0_book", "t0_film", "t1_visits"],
     description:
-      "For 'what did I think of…', 'my favourite films or books or beers', 'what did I dislike' (order='lowest'), and anything that has to skip what they already know. For 'which films by director X have I seen' pass `director`. For 'have I seen / read / had X?' pass `title`: it searches every logged item in that medium (or all of them), rated or not, and says plainly when nothing matches. Check each candidate this way before recommending it, because a top-twenty answer that lacks X does NOT mean they haven't seen X. What the owner rated and how highly, per medium. Use this to judge taste from behaviour rather than prose \u2014 `verdicts` has only 10 written opinions, while they have rated 720 films, 409 books, 1,906 beers and 93 restaurants, plus every anime on their MyAnimeList. Scales differ per medium and are returned with each row; do not compare a 9.5 restaurant to a 5 film, or either to a 9 anime on MAL's 1-10 scale. Default order is their rating, highest first, so a truncated answer is the TOP twenty and not a sample \u2014 pass order='recent' for what they have rated lately, which is a different twenty entirely.",
+      "For 'what did I think of…', 'my favourite films or books or beers', 'what did I dislike' (order='lowest'), and anything that has to skip what they already know. For 'which films by director X have I seen' pass `director`. For 'have I seen / read / had X?' pass `title`: it searches every logged item in that medium (or all of them), rated or not, and says plainly when nothing matches. A film with status 'dropped' was started and not finished; pass dropped:true for the whole list of those. Check each candidate this way before recommending it, because a top-twenty answer that lacks X does NOT mean they haven't seen X. What the owner rated and how highly, per medium. Use this to judge taste from behaviour rather than prose \u2014 `verdicts` has only 10 written opinions, while they have rated 720 films, 409 books, 1,906 beers and 93 restaurants, plus every anime on their MyAnimeList. Scales differ per medium and are returned with each row; do not compare a 9.5 restaurant to a 5 film, or either to a 9 anime on MAL's 1-10 scale. Default order is their rating, highest first, so a truncated answer is the TOP twenty and not a sample \u2014 pass order='recent' for what they have rated lately, which is a different twenty entirely.",
     schema: {
       type: "object",
       properties: {
@@ -3348,9 +3393,11 @@ export const TOOLS = {
         order: { type: "string", description: "rated (default, highest first) | lowest (lowest-rated first: what they disliked) | recent" },
         title: { type: "string", description: "Look up one title (substring, case-insensitive) instead of ranking. Returns every logged match, rated or not; books carry their shelf, so 'to-read' means not read yet." },
         director: { type: "string", description: "Films only: every logged film by a director (substring, case-insensitive), rated or not. 'Which Ken Russell films have I seen?'" },
+        dropped: { type: "boolean", description: "Films only: list every film they started and did not finish (their didn't-finish list), instead of ranking. These carry no rating and no date." },
       },
     },
-    async run(env, { medium, min_rating, order, title, director }, ctx) {
+    async run(env, { medium, min_rating, order, title, director, dropped }, ctx) {
+      if (dropped === true) return droppedFilms(env, ctx);
       if (typeof director === "string" && director.trim()) {
         return ratingsLookup(env, { medium, director: director.trim() }, ctx);
       }

@@ -69,7 +69,8 @@ def test_the_director_does_not_change_a_films_id(monkeypatch, exports, tmp_path)
     assert after.payload["director"] == "Ken Russell"
     assert after.id == before.id
     # ...and it is the id the loader minted before the field existed at all.
+    # `status` (ADR-0043) came later and is kept out of the id the same way.
     old = Row(tier="t0", zone="film", source="letterboxd", author="external",
               created=before.created, origin_ref=before.origin_ref,
-              payload={k: v for k, v in before.payload.items() if k != "director"})
+              payload={k: v for k, v in before.payload.items() if k not in ("director", "status")})
     assert before.id == old.id

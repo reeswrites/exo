@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     smt.add_argument("--budget", type=int, default=None,
                      help="max Last.fm calls this run (default 800)")
     sub.add_parser("fetch-letterboxd")
+    sub.add_parser("fetch-letterboxd-dropped")
     slba = sub.add_parser("fetch-letterboxd-avg")
     slba.add_argument("--limit", type=int, default=None)
     sub.add_parser("fetch-untappd")
@@ -266,6 +267,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "fetch-letterboxd":
         from .scripts_impl import fetch_letterboxd
         return fetch_letterboxd.run()
+    elif args.cmd == "fetch-letterboxd-dropped":
+        from .scripts_impl import fetch_letterboxd_dropped
+        return fetch_letterboxd_dropped.run()
     elif args.cmd == "fetch-letterboxd-avg":
         from .scripts_impl import fetch_letterboxd_avg
         return fetch_letterboxd_avg.run(args.limit)
