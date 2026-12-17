@@ -47,7 +47,8 @@ Written only by ingest loaders. You do not author T0; you generate it by living.
 ### dropped
 A film started and not finished. Letterboxd has no such status, so it comes
 from a list the owner keeps (`fetch-letterboxd-dropped`) and lands in `t0_film`
-with `status = 'dropped'`: undated and unrated unless the film was also logged.
+with `status = 'dropped'`, undated and unrated. A film also logged as watched
+stays `watched` (watched wins).
 Tried and abandoned, never "unseen", and never counted as watched (ADR-0043).
 
 ### T1 — authored

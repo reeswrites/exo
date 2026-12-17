@@ -18,7 +18,7 @@ db.exec(`CREATE TABLE t1_collection (id TEXT, kind TEXT)`);
 const ins = db.prepare("INSERT INTO t0_film VALUES (?,?,?,?,?,?,?,?,?)");
 ins.run("a", "Stalker", "1979", "5", "4.3", "", "https://boxd.it/a", "2022-01-01", "watched");
 ins.run("b", "Solaris", "1972", "", "", "", "https://example.com/film/solaris/", null, "dropped");
-ins.run("c", "Mirror", "1975", "3", "4.2", "", "https://boxd.it/c", "2023-02-02", "dropped");
+ins.run("c", "Mirror", "1975", "", "4.2", "", "https://example.com/film/mirror/", null, "dropped");
 
 const env = { DB: { prepare(sql) { return {
   bind(...b) { this._b = b; return this; },
@@ -39,7 +39,6 @@ ok(seen.rows[0].status === "watched" && !/NOT finished/.test(seen.note), "a watc
 const list = await ratings({ dropped: true });
 ok(list.rows.map((r) => r.label).join("|") === "Mirror|Solaris", "dropped:true lists every dropped film, by title");
 ok(list.rows.every((r) => r.medium === "films" && r.status === "dropped"), "rows say what they are");
-ok(list.rows[0].rating === 3, "a logged-then-dropped film keeps its rating");
 
 const ranked = await ratings({ medium: "films" });
 ok(!ranked.rows.some((r) => r.label === "Solaris"), "an unrated drop never enters the ranking");

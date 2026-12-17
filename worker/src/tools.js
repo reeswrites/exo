@@ -602,8 +602,8 @@ async function ratingsLookup(env, { medium, title, director }, ctx) {
 /**
  * `ratings(dropped:true)` — the films the owner started and did not finish
  * (ADR-0043). The list carries no date and no rating, so the order is the
- * title's and each row says only what was abandoned; a film logged and later
- * put on the list keeps its date and rating.
+ * title's and each row says only what was abandoned. A film also logged as
+ * watched is not here: watched wins.
  */
 async function droppedFilms(env, ctx) {
   const rows = await q(
@@ -622,7 +622,7 @@ async function droppedFilms(env, ctx) {
   });
   const capped = cap(out, ctx);
   const note = capped.rows.length
-    ? "films started and not finished, from their Letterboxd didn't-finish list; undated and unrated unless the film was also logged. A drop is a signal about the film, not a verdict: it can mean bad timing as easily as dislike"
+    ? "films started and not finished, from their Letterboxd didn't-finish list; undated and unrated (a film also logged as watched counts as watched, not here). A drop is a signal about the film, not a verdict: it can mean bad timing as easily as dislike"
     : "no dropped films in the record";
   return { ...capped, order: "title", note: [capped.note, note].filter(Boolean).join(" \u00b7 ") };
 }

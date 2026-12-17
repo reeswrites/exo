@@ -1,6 +1,6 @@
 # ADR-0043 — A dropped film is a film with a status
 
-Status: proposed · 2026-12-17
+Status: accepted · 2026-12-17
 
 ## Context
 
@@ -41,9 +41,11 @@ The list is titles only: no date, no rating, no note.
    the same with its list status. A separate dropped-films table would make
    every "have I seen X?" a two-table question that callers would forget half
    of. The loader joins on the same title+year identity the film merge uses, so
-   a dropped film cannot appear twice. A film already logged and also on the
-   list keeps its date and rating and is relabelled `dropped`: the list is the
-   later, deliberate statement. A film only on the list is undated and unrated.
+   a dropped film cannot appear twice. **Watched wins:** a film already logged
+   as watched and also on the list stays `watched`, its date and rating
+   untouched (the owner's call, 2026-12-17: a logged watch is the stronger
+   record, and a drop may have been finished later). Only a film never logged
+   becomes a `dropped` row, undated and unrated.
 4. **Status is not identity.** Like `director`, `status` stays out of the row
    id, so adding the column re-mints nothing and a film moving on or off the
    list stays the same film.
@@ -52,7 +54,7 @@ The list is titles only: no date, no rating, no note.
      dropped film was tried and abandoned, not unseen.
    - `ratings(dropped:true)` lists every dropped film, by title.
    - Ranked `ratings` is unchanged: a drop has no rating, so it never enters a
-     ranking. A logged-then-dropped film keeps its rating there.
+     ranking.
    - `consumption` and `medium` count watched films only and report `dropped`
      beside them, the way books report the to-read shelf.
    - `streaming` already excludes every `t0_film` title, so a dropped film is
@@ -70,9 +72,10 @@ The list is titles only: no date, no rating, no note.
   status` on every film lookup.
 - The drop says nothing about why. The `dropped:true` note says so, so a caller
   does not read bad timing as dislike.
-- If the owner ever logs a partial watch in the diary as well, the two are one
-  row labelled `dropped`. Rewatch-style tracking would need the diary entry id
-  as its own field, as `csv_sources.letterboxd` already notes.
+- If the owner logs a partial watch in the diary as well, the film reads as
+  watched and the drop is invisible. That is the chosen trade; telling the two
+  apart would need the diary entry id as its own field, as
+  `csv_sources.letterboxd` already notes for rewatches.
 - Not done: books have the same gap (a `did-not-finish` Goodreads or Notion
   shelf would map onto `shelf` without a new column), and TV drops already come
   from `watching`.

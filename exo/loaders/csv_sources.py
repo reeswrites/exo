@@ -182,10 +182,11 @@ def letterboxd() -> list[Row]:
     films = _merge(rows, cached, _film_key)
 
     # The didn't-finish list (`exo fetch-letterboxd-dropped`, ADR-0043). Titles
-    # only: no date, no rating. A film already logged keeps its row, date and
-    # rating and is relabelled, because the list is the later, deliberate
-    # statement; one never logged is added undated and unrated. Same title+year
-    # identity as everything above, so a dropped film cannot appear twice.
+    # only: no date, no rating. A film already logged as watched stays watched,
+    # untouched: the owner's call (2026-12-17), since a logged watch is the
+    # stronger record and a drop may have been finished later. Only a film never
+    # logged is added, undated and unrated. Same title+year identity as
+    # everything above, so a dropped film cannot appear twice.
     index = {_film_key(r): i for i, r in enumerate(films)}
     for d in _cache("letterboxd-dropped-cache.json").get("films", []):
         title, year = d.get("name", ""), str(d.get("year") or "")
@@ -193,7 +194,6 @@ def letterboxd() -> list[Row]:
             continue
         k = (title.strip().lower(), year.strip())
         if k in index:
-            films[index[k]].payload["status"] = "dropped"
             continue
         index[k] = len(films)
         films.append(_film(None, d.get("letterboxd_uri", ""),

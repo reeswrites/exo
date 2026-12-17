@@ -152,12 +152,12 @@ def test_a_dropped_film_is_a_film_row_with_no_date_and_no_rating(exports, rating
     assert s.created is None and s.zone == "film" and s.source == "letterboxd"
 
 
-def test_a_logged_film_on_the_list_is_relabelled_not_duplicated(exports, ratings_csv):
+def test_watched_wins_a_logged_film_on_the_list_stays_watched(exports, ratings_csv):
     _drop(exports, ("Mirror", "1975"))
     rows = csv_sources.letterboxd()
     mirror = [r for r in rows if r.payload["title"] == "Mirror"]
-    assert len(mirror) == 1
-    assert mirror[0].payload["status"] == "dropped"
+    assert len(mirror) == 1, "never duplicated"
+    assert mirror[0].payload["status"] == "watched"
     assert mirror[0].payload["rating"] == "3" and mirror[0].created == "2024-02-05"
 
 
