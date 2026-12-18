@@ -51,6 +51,12 @@ with `status = 'dropped'`, undated and unrated. A film also logged as watched
 stays `watched` (watched wins).
 Tried and abandoned, never "unseen", and never counted as watched (ADR-0043).
 
+### unheard
+A record that exists and has not been heard: listed by Last.fm for a loved act
+or a dense scene (`t0_album_pool`), minus what was scrobbled, what is on the
+shelf and what is marked heard elsewhere (`fetch-heard`, ADR-0044). Albums
+only: singles and EPs are left out at load.
+
 ### T1 — authored
 Your words and your records — notes, visits, verdicts, recipes, the item spine.
 Written only by you, by hand. The original is wherever you write — Notion, for

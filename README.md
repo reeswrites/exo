@@ -186,6 +186,14 @@ record" and it got recommended back. `fetch-letterboxd-dropped` reads a
 status, `ratings(dropped:true)` lists them, and `consumption`/`medium` count
 them apart from what was watched.
 
+**Heard is not only what scrobbled** (ADR-0044). `unheard` drops what Last.fm
+saw played, so a record heard on a friend's speaker came back as unheard.
+`fetch-heard` reads a small Notion database (Album, Artist, Marked, Source) an
+assistant can add a row to from a chat, and the pool drops those records on
+the same loose match. The pool also leaves singles and EPs out: a title marked
+"- Single"/"- EP", a `single`/`ep` tag, or a track list under five tracks (or
+under twenty minutes and eight tracks); a release with no track list yet stays.
+
 **The brief is a tool as well as a resource** (ADR-0041). The standing
 context — who you are, hard constraints, rhythm, what the surface can answer —
 is the `exo://brief` resource and the no-argument `brief` tool, both reading the
@@ -311,6 +319,9 @@ uv run exo fetch-attention-threads  # threads of thinking, from a Notion databas
                                 #   Goodreads-seeded rows keep their ids
 uv run exo fetch-notion-writing # every Notion page the integration sees, as an
                                 #   index of the original (ADR-0029; NOTION_TOKEN)
+uv run exo fetch-heard          # records heard outside Last.fm, from a Notion
+                                #   database, kept out of `unheard` (ADR-0044;
+                                #   EXO_HEARD_DATABASE or [heard] database)
 uv run exo fetch-memories       # standing memories, one confirmed line per row,
                                 #   from a Notion database (ADR-0030;
                                 #   EXO_MEMORIES_DATABASE or [memories] database)

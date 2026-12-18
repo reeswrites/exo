@@ -83,6 +83,12 @@ about_me_folders = ["Journal"]
 # The DATABASE id (the one in its URL), not a collection:// data-source id.
 # database = ""
 
+# [heard]
+# Records heard outside Last.fm (ADR-0044): a Notion database with Album
+# (title), Artist, Marked (date) and Source. `exo fetch-heard` caches it and the
+# `unheard` pool drops those records like scrobbled ones. Delete a row to undo.
+# database = ""
+
 [projects]
 # The workshop (ADR-0011): your own repos, as a source.
 root      = "~/code"
