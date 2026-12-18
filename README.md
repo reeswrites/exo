@@ -295,6 +295,9 @@ overwrite it with an empty or shrunken answer:
 
 ```bash
 uv run exo fetch-lastfm         # scrobbles (LASTFM_API_KEY, LASTFM_USER)
+uv run exo fetch-album-pool     # records not yet played, for `unheard`: top albums
+                                #   of the most-played acts and densest scenes,
+                                #   with track lists so singles/EPs are left out
 uv run exo fetch-letterboxd     # film diary (RSS window)
 uv run exo fetch-letterboxd-dropped  # a "didn't finish" list, whole (LETTERBOXD_USER,
                                 #   LETTERBOXD_DROPPED_LIST = the list's slug; ADR-0043)

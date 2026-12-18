@@ -13,8 +13,17 @@ sources, both Last.fm, both cached:
                  plays at all — the thing a `getSimilar` walk structurally cannot
                  (instance ADR-0017).
 
-Then `album.getTopTags` for each candidate not already in the stream, so an
+Then, for each candidate not already in the stream, `album.getInfo` for its
+track list — so the loader can drop singles and EPs, which `getTopAlbums` lists
+beside albums with nothing to tell them apart — and `album.getTopTags`, so an
 unheard record is searchable with the same words as a heard one.
+
+## Not singles
+
+The cache keeps every release a list names; which of them is a full-length
+album is decided at load (`loaders.album_pool.is_short`), so tightening the rule
+needs no re-ask. The info entry stores only the track count and the summed track
+length, `seconds` 0 where Last.fm left any track without a duration.
 
 ## Not `releases`
 
@@ -31,7 +40,7 @@ on the same nightly load, and the re-check cost most of D1's daily read quota.
 ## Budgeted like the tag fetcher
 
 At most `--budget` calls a run, in priority order: back catalogs of the top
-artists, then scenes, then candidate tags, then re-asks of lists older than
+artists, then scenes, then candidate track lists, then candidate tags, then re-asks of lists older than
 `LIST_STALE_DAYS` (catalogs and charts move; a new album should arrive).
 Transport failure stops the run and keeps what it has.
 """
@@ -129,6 +138,34 @@ def _album_tags(api_key: str, artist: str, album: str) -> tuple[str, list[str]]:
     return ("ok" if tags else "none"), tags
 
 
+def _info(api_key: str, artist: str, album: str) -> tuple[str, int, int]:
+    """`(status, tracks, seconds)` — `none` when Last.fm has no track list, and
+    `seconds` 0 when any track lacks a duration (an undercount would make a full
+    album look short)."""
+    body = _get({"method": "album.getInfo", "artist": artist, "album": album,
+                 "autocorrect": 1, "api_key": api_key, "format": "json"})
+    if "error" in body:
+        if body.get("error") == 6:
+            return "none", 0, 0
+        raise RuntimeError(f"last.fm error {body.get('error')}: {body.get('message')}")
+    tracks = ((body.get("album") or {}).get("tracks") or {}).get("track") or []
+    if isinstance(tracks, dict):        # a one-track release is not a list
+        tracks = [tracks]
+    if not tracks:
+        return "none", 0, 0
+    lengths = []
+    for t in tracks:
+        try:
+            lengths.append(int(t.get("duration") or 0))
+        except (TypeError, ValueError):
+            lengths.append(0)
+    return "ok", len(tracks), (sum(lengths) if all(lengths) else 0)
+
+
+def info_key(artist: str, album: str) -> str:
+    return f"info\x1f{key(artist, album)}"
+
+
 def _stream() -> tuple[list[tuple[str, int]], set[str]]:
     """`([(artist, plays)] most-played first, {album keys in the stream})`."""
     from ..loaders import csv_sources
@@ -212,10 +249,14 @@ def run(budget: int | None = None) -> int:
             if list_key("scene", t) not in by_key:
                 yield ("scene", t, "")
         for artist, album in candidates():
+            if info_key(artist, album) not in by_key:
+                yield ("info", artist, album)
+        for artist, album in candidates():
             if key(artist, album) not in by_key:
                 yield ("tags", artist, album)
         stale = [e for e in by_key.values()
-                 if e.get("asked", "") < (tag_stale if e.get("kind") == "tags" else list_stale)]
+                 if e.get("asked", "") < (tag_stale if e.get("kind") in ("tags", "info")
+                                          else list_stale)]
         for e in sorted(stale, key=lambda e: e.get("asked", "")):
             yield (e["kind"], e["name"], e.get("album", ""))
 
@@ -236,6 +277,12 @@ def run(budget: int | None = None) -> int:
                 by_key[list_key(kind, name)] = {
                     "key": list_key(kind, name), "kind": kind, "name": name,
                     "albums": _scene(api_key, name), "asked": today.isoformat()}
+            elif kind == "info":
+                status, tracks, seconds = _info(api_key, name, album)
+                by_key[info_key(name, album)] = {
+                    "key": info_key(name, album), "kind": "info", "name": name,
+                    "album": album, "status": status, "tracks": tracks,
+                    "seconds": seconds, "asked": today.isoformat()}
             else:
                 status, tags = _album_tags(api_key, name, album)
                 by_key[key(name, album)] = {
@@ -258,7 +305,8 @@ def run(budget: int | None = None) -> int:
     kinds = Counter(e.get("kind") for e in merged)
     pool = candidates()
     untagged = sum(1 for a, b in pool if key(a, b) not in by_key)
+    unsized = sum(1 for a, b in pool if info_key(a, b) not in by_key)
     print(f"  album-pool: {asked:,} asked; {kinds['catalog']:,} catalogs, "
           f"{kinds['scene']:,} scenes, {len(pool):,} unheard candidates "
-          f"({untagged:,} awaiting tags) -> {path.name}")
+          f"({untagged:,} awaiting tags, {unsized:,} awaiting track lists) -> {path.name}")
     return 1 if failed and not asked else 0

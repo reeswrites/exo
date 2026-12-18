@@ -67,3 +67,62 @@ def test_artist_plays_counts_every_scrobble_on_the_worker_fold(tmp_path, monkeyp
     rows = {r.payload["album"]: r.payload for r in album_pool.load()}
     assert rows["Exeter"]["artist_plays"] == 3, "album-less and case/space variants all count"
     assert rows["Fallen Raven"]["artist_plays"] == 0
+
+
+def test_is_short_drops_singles_and_eps_on_evidence_only():
+    ok = {"status": "ok"}
+    assert album_pool.is_short("WELCOME HOME - EP")
+    assert album_pool.is_short("Bounce - Single")
+    assert album_pool.is_short("Night Drive (EP)")
+    assert album_pool.is_short("Night Drive EP")
+    assert album_pool.is_short("Bounce", tags=["screamo", "single"])
+    assert album_pool.is_short("Bounce", {**ok, "tracks": 2, "seconds": 400})
+    assert album_pool.is_short("Mind Killer", {**ok, "tracks": 6, "seconds": 900})
+    # a ten-song, seventeen-minute record is an album, however short it runs
+    assert not album_pool.is_short("Short LP", {**ok, "tracks": 10, "seconds": 1020})
+    assert not album_pool.is_short("Full", {**ok, "tracks": 11, "seconds": 2400})
+    # unknown is not short: no track list, or a track without a duration
+    assert not album_pool.is_short("Unknown")
+    assert not album_pool.is_short("Unknown", {"status": "none", "tracks": 0, "seconds": 0})
+    assert not album_pool.is_short("Six", {**ok, "tracks": 6, "seconds": 0})
+    # words that merely end in the letters are not markers
+    assert not album_pool.is_short("Deep")
+    assert not album_pool.is_short("Singles Club Anthems", {**ok, "tracks": 12, "seconds": 2700})
+
+
+def test_loader_leaves_singles_out_of_the_pool(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "EXPORTS", tmp_path)
+    _scrobbles(monkeypatch, [])
+    (tmp_path / fap.CACHE).write_text(json.dumps({"entries": [
+        {"key": "catalog\x1fact", "kind": "catalog", "name": "Act", "asked": "2026-12-01",
+         "albums": [{"artist": "Act", "album": "Bounce", "rank": 1},
+                    {"artist": "Act", "album": "Mind Killer", "rank": 2},
+                    {"artist": "Act", "album": "Full Length", "rank": 3},
+                    {"artist": "Act", "album": "Not Yet Asked", "rank": 4},
+                    {"artist": "Act", "album": "Tagged One", "rank": 5}]},
+        {"key": fap.info_key("Act", "Bounce"), "kind": "info", "name": "Act",
+         "album": "Bounce", "status": "ok", "tracks": 1, "seconds": 180, "asked": "2026-12-01"},
+        {"key": fap.info_key("Act", "Mind Killer"), "kind": "info", "name": "Act",
+         "album": "Mind Killer", "status": "ok", "tracks": 3, "seconds": 0, "asked": "2026-12-01"},
+        {"key": fap.info_key("Act", "Full Length"), "kind": "info", "name": "Act",
+         "album": "Full Length", "status": "ok", "tracks": 10, "seconds": 2500, "asked": "2026-12-01"},
+        {"key": "act\x1ftagged one", "kind": "tags", "name": "Act", "album": "Tagged One",
+         "status": "ok", "tags": ["ep", "screamo"], "asked": "2026-12-01"},
+    ]}))
+    assert sorted(r.payload["album"] for r in album_pool.load()) == ["Full Length", "Not Yet Asked"]
+
+
+def test_info_counts_tracks_and_only_sums_complete_durations(monkeypatch):
+    replies = {
+        "Two": {"album": {"tracks": {"track": [{"duration": 200}, {"duration": 180}]}}},
+        "One": {"album": {"tracks": {"track": {"duration": 150}}}},
+        "Gaps": {"album": {"tracks": {"track": [{"duration": 200}, {"duration": None}]}}},
+        "Empty": {"album": {"tracks": {"track": []}}},
+        "Missing": {"error": 6, "message": "Album not found"},
+    }
+    monkeypatch.setattr(fap, "_get", lambda p: replies[p["album"]])
+    assert fap._info("k", "A", "Two") == ("ok", 2, 380)
+    assert fap._info("k", "A", "One") == ("ok", 1, 150)
+    assert fap._info("k", "A", "Gaps") == ("ok", 2, 0)
+    assert fap._info("k", "A", "Empty") == ("none", 0, 0)
+    assert fap._info("k", "A", "Missing") == ("none", 0, 0)
