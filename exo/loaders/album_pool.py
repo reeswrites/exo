@@ -18,6 +18,13 @@ this pool, so "played since the last ingest" is always empty there, and the
 re-check — two aggregates over the whole stream, evaluated twice per call —
 read ~4M rows a call, most of D1's free daily allowance.
 
+## Heard outside the stream
+
+A record heard where nothing scrobbles (a friend's speaker, a show) is marked
+in a small Notion database that `exo fetch-heard` caches; those records are
+added to `heard` here and dropped on the same loose key. An empty or missing
+cache subtracts nothing.
+
 ## Plays, counted here
 
 `artist_plays` is how much the stream already plays the act, counted on
@@ -104,6 +111,15 @@ def _stream() -> tuple[set[str], Counter[str]]:
     return heard, plays
 
 
+def _heard_elsewhere() -> set[str]:
+    """Loose keys of the records marked heard outside Last.fm."""
+    from ..scripts_impl import _fetch
+    from ..scripts_impl.fetch_heard import CACHE as HEARD_CACHE, KEY as HEARD_KEY
+    rows, _ = _fetch.read_cache(HEARD_CACHE, HEARD_KEY)
+    return {loose(r["artist"], r["album"]) for r in rows
+            if isinstance(r, dict) and r.get("artist") and r.get("album")}
+
+
 def load() -> list[Row]:
     from ..scripts_impl import _fetch
 
@@ -116,6 +132,7 @@ def load() -> list[Row]:
     tags = {e["key"]: e for e in entries if e.get("kind") == "tags"}
     info = {e["key"]: e for e in entries if e.get("kind") == "info"}
     heard, plays = _stream()
+    heard |= _heard_elsewhere()
     pool: dict[str, dict] = {}
     for e in entries:
         kind = e.get("kind")
